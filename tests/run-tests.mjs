@@ -122,6 +122,10 @@ test('splitWordSyllables: accurately splits consonant+les plurals, hiatus vowels
   assert.deepEqual(splitWordSyllables('video'), ['vid', 'e', 'o']);
   assert.deepEqual(splitWordSyllables('radio'), ['ra', 'di', 'o']);
   assert.deepEqual(splitWordSyllables('museum'), ['mu', 'se', 'um']);
+  assert.deepEqual(splitWordSyllables('dinosaur'), ['di', 'no', 'saur']);
+  assert.deepEqual(splitWordSyllables('butterfly'), ['but', 'ter', 'fly']);
+  assert.deepEqual(splitWordSyllables('strawberry'), ['straw', 'ber', 'ry']);
+  assert.deepEqual(splitWordSyllables('violin'), ['vi', 'o', 'lin']);
 });
 
 test('splitWordSyllables: accurately splits digraphs, consonant+le, double consonants, and dictionary words', () => {
@@ -311,25 +315,84 @@ await (async () => {
   passed++;
 })();
 
-// 8. Local profanity filter
+// 8. cancelSpeech({ resumeListening: true }), preferred voice override, & remote TTS chunking
+await (async () => {
+  let resumed = 0;
+  const eng = new SpeechEngine({
+    onListeningState: (s) => {
+      if (s === 'listening') resumed++;
+    }
+  });
+  eng.useWhisper = true;
+  eng.whisperReady = true;
+  eng.micGraphReady = true;
+  eng.micAudioCtx = {
+    state: 'running',
+    suspend: async () => {
+      eng.micAudioCtx.state = 'suspended';
+    },
+    resume: async () => {
+      eng.micAudioCtx.state = 'running';
+    }
+  };
+  eng.acquireLock();
+  assert.equal(eng.micAudioCtx.state, 'suspended');
+  eng.cancelSpeech({ resumeListening: true });
+  await new Promise((r) => setTimeout(r, 220));
+  assert.equal(eng.micAudioCtx.state, 'running', 'cancelSpeech({ resumeListening: true }) must resume mic');
+  assert.equal(resumed, 1);
+
+  // Preferred voice selection & remote TTS punctuation / chunking check
+  eng.voices = [
+    { name: 'Google US English', voiceURI: 'google-us', lang: 'en-US', localService: false },
+    { name: 'Samantha', voiceURI: 'samantha-local', lang: 'en-US', localService: true }
+  ];
+  assert.equal(eng.getBestVoice().voiceURI, 'samantha-local');
+  eng.setPreferredVoice('google-us');
+  assert.equal(eng.getBestVoice().voiceURI, 'google-us');
+
+  const capturedSteps = [];
+  eng.runUtteranceQueue = (steps) => {
+    capturedSteps.push(...steps);
+    return 1;
+  };
+  eng.speakWord("don't");
+  assert.ok(!capturedSteps[0].text.includes("' is"), 'Remote spelling must not spell literal apostrophe');
+  assert.ok(capturedSteps[0].text.includes('D, O, N, T'), 'Remote spelling must spell clean letters');
+
+  capturedSteps.length = 0;
+  eng.speakWord('Madison Square Garden', { rate: 0.72 });
+  assert.ok(capturedSteps.length >= 4, 'Long remote phrases must be chunked to avoid 15s cutoff');
+  passed++;
+})();
+
+// 9. Local profanity filter
 await (async () => {
   assert.equal(await checkIsProfane('poop'), true);
   assert.equal(await checkIsProfane('big fart'), true);
   passed++;
 })();
 
-// 9. Unslop, ARIA button nesting, Service Worker v6, & build stamp invariants
-test('index.html, app.js, sw.js, and styles.css uphold ARIA, SW v6, and Eastern TZ build invariants', () => {
+// 10. Unslop, Gear dialog consolidation, milkweed.app palette, ARIA, & SW v7 invariants
+test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GPU motion, and v7 cache', () => {
   const html = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
   const css = readFileSync(resolve(rootDir, 'styles.css'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'js/app.js'), 'utf8');
   const swJs = readFileSync(resolve(rootDir, 'sw.js'), 'utf8');
+  const manifest = readFileSync(resolve(rootDir, 'manifest.json'), 'utf8');
+  const iconSvg = readFileSync(resolve(rootDir, 'icon.svg'), 'utf8');
+
   assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(html), 'index.html should not contain raw emojis');
   assert.ok(!/transition\s*:\s*all\b/.test(css), 'styles.css should not use transition: all');
-  assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons inside role=button');
-  assert.ok(appJs.includes('picture-card-select'), 'Picture cards must use sibling select button');
-  assert.ok(swJs.includes('speak-n-spell-static-v6'), 'sw.js must bump static cache version to v6');
-  assert.ok(swJs.includes('status: 503'), 'sw.js must provide a fallback Response when offline misses');
+  assert.ok(!/transition[^;]*\b(?:width|height)\b/.test(css), 'styles.css must animate transform/opacity, never width/height');
+  assert.ok(css.includes('#2d6a4f') && css.includes('#74c69d'), 'styles.css must use milkweed.app light & dark accents');
+  assert.ok(!css.includes('#236038') && !html.includes('#236038') && !manifest.includes('#236038') && !iconSvg.includes('#236038'), 'Legacy accent #236038 must be replaced everywhere');
+  assert.ok(html.includes('id="settingsBtn"') && html.includes('id="settingsDialog"'), 'All config must sit behind gear settings dialog');
+  assert.ok(html.includes('closedby="any"'), 'Modal dialogs must declare closedby="any"');
+  assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
+  assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
+  assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
+  assert.ok(swJs.includes('speak-n-spell-static-v7'), 'sw.js must bump static cache version to v7');
   assert.ok(/Built \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)/.test(html), 'Build stamp must be in Eastern TZ');
 });
 

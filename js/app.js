@@ -5,7 +5,7 @@ import { PICTURE_CATALOG, peekCachedMedia, resolveWordMedia } from './media.js';
 import { SpeechEngine, SPEEDS } from './speech-engine.js';
 import { renderMascotSvg } from './mascot.js';
 
-// DOM Elements
+// Primary Stage DOM
 const srAnnouncer = document.getElementById('srAnnouncer');
 const displayArea = document.getElementById('displayArea');
 const upperEl = document.getElementById('resultUpper');
@@ -18,6 +18,7 @@ const pictureContainer = document.getElementById('pictureContainer');
 const wordImage = document.getElementById('wordImage');
 const pictureCaption = document.getElementById('pictureCaption');
 
+// Voice & Footer DOM
 const voiceCompanion = document.getElementById('voiceCompanion');
 const bottomLeft = document.getElementById('bottomLeft');
 const speechToggle = document.getElementById('speechToggle');
@@ -29,35 +30,41 @@ const infoEl = document.getElementById('info');
 const offlineBadge = document.getElementById('offlineBadge');
 const recentTray = document.getElementById('recentTray');
 
+// Top Bar Buttons
 const picturesBtn = document.getElementById('picturesBtn');
+const revealBtn = document.getElementById('revealBtn');
 const repeatBtn = document.getElementById('repeatBtn');
-const practiceBtn = document.getElementById('practiceBtn');
-const practiceIcon = document.getElementById('practiceIcon');
-const practiceLabel = document.getElementById('practiceLabel');
-const speedBtn = document.getElementById('speedBtn');
-const speedLabel = document.getElementById('speedLabel');
-const phonicsBtn = document.getElementById('phonicsBtn');
-const phonicsLabel = document.getElementById('phonicsLabel');
-const printBtn = document.getElementById('printBtn');
-const fullscreenBtn = document.getElementById('fullscreenBtn');
-const fullscreenIcon = document.getElementById('fullscreenIcon');
-const fullscreenLabel = document.getElementById('fullscreenLabel');
-const reloadBtn = document.getElementById('reloadBtn');
+const settingsBtn = document.getElementById('settingsBtn');
 
-// Picture & Coloring Dialog nodes
+// Dialogs & Settings Controls
 const pictureDialog = document.getElementById('pictureDialog');
 const closePicturesBtn = document.getElementById('closePicturesBtn');
 const pictureTabs = document.getElementById('pictureTabs');
 const pictureGrid = document.getElementById('pictureGrid');
 
-// Whisper Loading Overlay nodes
+const settingsDialog = document.getElementById('settingsDialog');
+const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+const speedGroup = document.getElementById('speedGroup');
+const phonicsGroup = document.getElementById('phonicsGroup');
+const voiceSelect = document.getElementById('voiceSelect');
+const themeGroup = document.getElementById('themeGroup');
+const practiceToggleBtn = document.getElementById('practiceToggleBtn');
+const practiceStateBadge = document.getElementById('practiceStateBadge');
+const printSheetBtn = document.getElementById('printSheetBtn');
+const fullscreenToggleBtn = document.getElementById('fullscreenToggleBtn');
+const fullscreenActionLabel = document.getElementById('fullscreenActionLabel');
+const fullscreenStateBadge = document.getElementById('fullscreenStateBadge');
+const clearRecentBtn = document.getElementById('clearRecentBtn');
+const recentCountBadge = document.getElementById('recentCountBadge');
+const engineStatusText = document.getElementById('engineStatusText');
+
+// Whisper Loading Overlay & Print Worksheet
 const loadingOverlay = document.getElementById('loadingOverlay');
 const loadingMascot = document.getElementById('loadingMascot');
 const loadingStatus = document.getElementById('loadingStatus');
 const progressBar = document.getElementById('progressBar');
 const startMicBtn = document.getElementById('startMicBtn');
 
-// Print worksheet nodes
 const printArtFrame = document.getElementById('printArtFrame');
 const printArtImg = document.getElementById('printArtImg');
 const printUpper = document.getElementById('printUpper');
@@ -67,14 +74,16 @@ const printTraceUpper = document.getElementById('printTraceUpper');
 const printTraceLower = document.getElementById('printTraceLower');
 const printDate = document.getElementById('printDate');
 
-// App State
+// State
 const MAX_RECENT_WORDS = 8;
 let currentWord = 'wonderful';
 let currentDestinationUrl = 'https://en.wikipedia.org/wiki/Wonderful';
 let currentIconUrl = null;
-let currentSpeedIndex = 0;
+let currentSpeedIndex = 1; // Normal (0.92)
 let isPhonicsMode = false;
 let isPracticeHidden = false;
+let themePreference = 'light';
+let preferredVoiceURI = '';
 let activePictureCategory = PICTURE_CATALOG[0]?.category || 'Fruit';
 let hasSpelledAny = false;
 let recentWords = [];
@@ -86,7 +95,6 @@ let flashClearTimer = null;
 let resizeRafId = null;
 let wakeLockSentinel = null;
 
-// Cached canvas for fast font width measurement
 const textMeasureCanvas = document.createElement('canvas');
 
 function announceSR(text) {
@@ -119,7 +127,7 @@ function setMascotState(state, message, { isError = false, heard = '' } = {}) {
         'aria-label',
         isError ? 'Speech mode on' : 'Did not match spelling command'
       );
-      speechToggle.setAttribute('aria-pressed', 'true');
+      speechToggle.setAttribute('aria-pressed', String(speechEngine?.isEnabled ?? true));
     }
   }
 
@@ -165,15 +173,15 @@ function updateVoiceMeter(level) {
   const clamped = Math.max(0, Math.min(1, level));
   const weights = [0.65, 1.0, 0.75];
   for (let i = 0; i < voiceBars.length; i++) {
-    const h = clamped > 0.05 ? Math.round(4 + clamped * weights[i] * 12) : 4;
-    voiceBars[i].style.height = `${h}px`;
+    const scale = clamped > 0.05 ? +(0.25 + clamped * weights[i] * 0.75).toFixed(3) : 0.25;
+    voiceBars[i].style.transform = `scaleY(${scale})`;
     voiceBars[i].style.opacity = clamped > 0.05 ? '0.95' : '0.35';
   }
 }
 
 function updateOnlineStatus() {
-  if (!offlineBadge) return;
-  offlineBadge.hidden = navigator.onLine !== false;
+  if (offlineBadge) offlineBadge.hidden = navigator.onLine !== false;
+  updateEngineStatusUI();
 }
 
 // --- Typography & Responsive Sizing ---
@@ -232,31 +240,29 @@ function setPracticeHidden(hidden, { speakOnReveal = false } = {}) {
     el.classList.remove('letter-peeked');
   });
 
-  if (practiceBtn && practiceLabel && practiceIcon) {
-    practiceBtn.classList.toggle('active', isPracticeHidden);
-    practiceBtn.setAttribute('aria-pressed', String(isPracticeHidden));
-    practiceLabel.textContent = isPracticeHidden ? 'Reveal' : 'Practice';
-    const title = isPracticeHidden
-      ? 'Reveal full word to check spelling (H)'
-      : 'Cover word to practice spelling (H)';
-    practiceBtn.title = title;
-    practiceBtn.setAttribute('aria-label', title);
-
-    practiceIcon.innerHTML = isPracticeHidden
-      ? '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'
-      : '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>';
+  if (revealBtn) {
+    revealBtn.hidden = !isPracticeHidden;
+  }
+  if (practiceToggleBtn && practiceStateBadge) {
+    practiceToggleBtn.setAttribute('aria-pressed', String(isPracticeHidden));
+    practiceStateBadge.textContent = isPracticeHidden ? 'On' : 'Off';
   }
 
   if (isPracticeHidden) {
-    speechEngine.cancelSpeech();
+    speechEngine.cancelSpeech({ resumeListening: true });
     if (promptText) promptText.textContent = 'Practice mode — click any blank for a hint';
-    announceSR(`Practice mode on. ${currentWord.replace(/[^A-Za-z0-9]/g, '').length} hidden letters. Select any slot for a hint.`);
+    announceSR(
+      `Practice mode on. ${currentWord.replace(/[^A-Za-z0-9]/g, '').length} hidden letters. Select any slot for a hint.`
+    );
   } else {
     if (speechEngine.isEnabled) setMascotState('listening');
+    else setMascotState('muted');
     if (speakOnReveal && currentWord && currentWord.toUpperCase() !== 'NO') {
       handleRepeat();
     }
   }
+
+  scheduleResize();
 }
 
 function togglePracticeMode() {
@@ -300,11 +306,10 @@ function onLetterTap(ch, idx) {
   const sel = window.getSelection ? window.getSelection().toString() : '';
   if (sel.length > 0) return;
 
-  // In Practice mode, tapping a covered slot peeks just that letter as a gentle hint
   if (isPracticeHidden) {
-    const matching = document.querySelectorAll(`.letter-glyph[data-char-idx="${idx}"]`);
-    matching.forEach((el) => el.classList.add('letter-peeked'));
-
+    document.querySelectorAll(`.letter-glyph[data-char-idx="${idx}"]`).forEach((el) => {
+      el.classList.add('letter-peeked');
+    });
     const remainingHidden = document.querySelectorAll('#resultUpper .letter-glyph.letter-hidden:not(.letter-peeked)');
     if (remainingHidden.length === 0) {
       setPracticeHidden(false, { speakOnReveal: false });
@@ -369,14 +374,14 @@ function updateSyllablesUI(word) {
   if (!syllablesEl) return;
   if (!word || word.toUpperCase() === 'NO') {
     syllablesEl.textContent = '';
-    syllablesEl.style.display = 'none';
-    if (metaSep) metaSep.style.display = 'none';
+    syllablesEl.hidden = true;
+    if (metaSep) metaSep.hidden = true;
     return;
   }
   const text = getSyllables(word);
   syllablesEl.textContent = text;
-  syllablesEl.style.display = text ? 'inline' : 'none';
-  if (metaSep) metaSep.style.display = text && currentDestinationUrl ? 'inline' : 'none';
+  syllablesEl.hidden = !text;
+  if (metaSep) metaSep.hidden = !(text && currentDestinationUrl);
 }
 
 function updateReferenceUI(url, serviceName, word) {
@@ -392,41 +397,48 @@ function updateReferenceUI(url, serviceName, word) {
       lookupLink.href = currentDestinationUrl;
       lookupLabel.textContent = serviceName || 'Lookup';
       lookupLink.title = tooltip;
-      lookupLink.style.display = 'inline-flex';
+      lookupLink.hidden = false;
     } else {
-      lookupLink.style.display = 'none';
+      lookupLink.hidden = true;
     }
   }
   if (metaSep) {
-    metaSep.style.display = syllablesEl?.textContent && currentDestinationUrl ? 'inline' : 'none';
+    metaSep.hidden = !(syllablesEl?.textContent && currentDestinationUrl);
   }
 }
 
 function setDisplayMode(hasIcon, imageUrl, { word = '', isLineArt = true } = {}) {
-  currentIconUrl = hasIcon && imageUrl ? imageUrl : null;
+  const nextUrl = hasIcon && imageUrl ? imageUrl : null;
+  currentIconUrl = nextUrl;
 
-  if (currentIconUrl) {
-    wordImage.src = currentIconUrl;
+  if (nextUrl) {
+    if (wordImage.getAttribute('src') !== nextUrl) {
+      wordImage.src = nextUrl;
+    }
     wordImage.alt = word ? `Illustration for ${word}` : '';
-    wordImage.style.display = 'block';
+    wordImage.classList.toggle('is-line-art', Boolean(isLineArt));
+    wordImage.hidden = false;
     if (pictureCaption) {
       pictureCaption.textContent = isLineArt ? 'Draw & color' : 'Reference';
     }
     displayArea.classList.remove('no-split');
     displayArea.classList.add('has-split');
   } else {
-    wordImage.src = '';
+    wordImage.removeAttribute('src');
     wordImage.alt = '';
-    wordImage.style.display = 'none';
+    wordImage.classList.remove('is-line-art');
+    wordImage.hidden = true;
     displayArea.classList.remove('has-split');
     displayArea.classList.add('no-split');
   }
 
-  updatePrintWorksheet(word || currentWord, currentIconUrl);
+  updatePrintWorksheet(word || currentWord, nextUrl);
   scheduleResize();
 }
 
-wordImage.addEventListener('error', () => {
+wordImage?.addEventListener('error', () => {
+  const failedSrc = wordImage.getAttribute('src');
+  if (!failedSrc || failedSrc !== currentIconUrl) return;
   setDisplayMode(false);
 });
 
@@ -434,6 +446,10 @@ wordImage.addEventListener('error', () => {
 function updatePrintWorksheet(word, iconUrl) {
   if (!printUpper || !printLower) return;
   const clean = word && word.toUpperCase() !== 'NO' ? word : '';
+  const len = Math.max(1, clean.length);
+  const tracePx = len <= 9 ? 60 : Math.max(24, Math.round(540 / len));
+  document.documentElement.style.setProperty('--print-trace-size', `${tracePx}px`);
+
   printUpper.textContent = clean.toUpperCase();
   printLower.textContent = clean.toLowerCase();
   if (printSyllables) {
@@ -454,18 +470,20 @@ function updatePrintWorksheet(word, iconUrl) {
   }
   if (printArtFrame && printArtImg) {
     if (iconUrl) {
-      printArtImg.src = iconUrl;
+      if (printArtImg.getAttribute('src') !== iconUrl) {
+        printArtImg.src = iconUrl;
+      }
       printArtImg.alt = clean ? `Coloring picture for ${clean}` : '';
       printArtFrame.classList.remove('empty');
     } else {
-      printArtImg.src = '';
+      printArtImg.removeAttribute('src');
+      printArtImg.alt = '';
       printArtFrame.classList.add('empty');
     }
   }
 }
 
 async function printCurrentWorksheet() {
-  // Wait for coloring SVG/image network load + rasterization before opening print dialog
   if (currentIconUrl && printArtImg) {
     if (!printArtImg.complete || printArtImg.naturalWidth === 0) {
       await new Promise((resolve) => {
@@ -493,6 +511,44 @@ async function printCurrentWorksheet() {
   window.print();
 }
 
+// --- Modal Dialog Helpers & Light-Dismiss Fallback ---
+function openModal(dialogEl) {
+  if (!dialogEl) return;
+  if (typeof dialogEl.showModal === 'function') {
+    if (!dialogEl.open) dialogEl.showModal();
+  } else {
+    dialogEl.setAttribute('open', '');
+  }
+}
+
+function closeModal(dialogEl) {
+  if (!dialogEl) return;
+  if (typeof dialogEl.close === 'function' && dialogEl.open) {
+    dialogEl.close();
+  } else {
+    dialogEl.removeAttribute('open');
+  }
+}
+
+function attachLightDismissFallback() {
+  if (typeof HTMLDialogElement === 'undefined' || 'closedBy' in HTMLDialogElement.prototype) {
+    return;
+  }
+  const isOutside = (e, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutside(e, dialog);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutside(e, dialog)) dialog.close();
+    });
+  }
+}
+
 // --- Picture & Coloring Shelf Dialog ---
 function renderPictureDialog({ focusActiveTab = false } = {}) {
   if (!pictureTabs || !pictureGrid) return;
@@ -513,15 +569,10 @@ function renderPictureDialog({ focusActiveTab = false } = {}) {
     });
     tab.addEventListener('keydown', (e) => {
       let nextIdx = -1;
-      if (e.key === 'ArrowRight') {
-        nextIdx = (idx + 1) % PICTURE_CATALOG.length;
-      } else if (e.key === 'ArrowLeft') {
-        nextIdx = (idx - 1 + PICTURE_CATALOG.length) % PICTURE_CATALOG.length;
-      } else if (e.key === 'Home') {
-        nextIdx = 0;
-      } else if (e.key === 'End') {
-        nextIdx = PICTURE_CATALOG.length - 1;
-      }
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % PICTURE_CATALOG.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + PICTURE_CATALOG.length) % PICTURE_CATALOG.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = PICTURE_CATALOG.length - 1;
       if (nextIdx >= 0) {
         e.preventDefault();
         activePictureCategory = PICTURE_CATALOG[nextIdx].category;
@@ -532,8 +583,7 @@ function renderPictureDialog({ focusActiveTab = false } = {}) {
   });
 
   if (focusActiveTab) {
-    const activeTabEl = pictureTabs.querySelector('.dialog-tab.active');
-    activeTabEl?.focus();
+    pictureTabs.querySelector('.dialog-tab.active')?.focus();
   }
 
   const currentGroup =
@@ -562,7 +612,7 @@ function renderPictureDialog({ focusActiveTab = false } = {}) {
     selectBtn.appendChild(img);
     selectBtn.appendChild(label);
     selectBtn.addEventListener('click', () => {
-      closePictureDialog();
+      closeModal(pictureDialog);
       handleWordSelected(item.word, { fromCatalog: true, presetIconUrl: item.url });
     });
 
@@ -572,10 +622,10 @@ function renderPictureDialog({ focusActiveTab = false } = {}) {
     printAction.title = `Print coloring sheet for ${item.word}`;
     printAction.setAttribute('aria-label', `Print coloring sheet for ${item.word}`);
     printAction.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>';
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>';
 
     printAction.addEventListener('click', () => {
-      closePictureDialog();
+      closeModal(pictureDialog);
       handleWordSelected(item.word, { fromCatalog: true, presetIconUrl: item.url, autoPrint: true });
     });
 
@@ -586,22 +636,8 @@ function renderPictureDialog({ focusActiveTab = false } = {}) {
 }
 
 function openPictureDialog() {
-  if (!pictureDialog) return;
   renderPictureDialog();
-  if (typeof pictureDialog.showModal === 'function') {
-    if (!pictureDialog.open) pictureDialog.showModal();
-  } else {
-    pictureDialog.setAttribute('open', '');
-  }
-}
-
-function closePictureDialog() {
-  if (!pictureDialog) return;
-  if (typeof pictureDialog.close === 'function' && pictureDialog.open) {
-    pictureDialog.close();
-  } else {
-    pictureDialog.removeAttribute('open');
-  }
+  openModal(pictureDialog);
 }
 
 // --- Recent Words Session Tray ---
@@ -631,7 +667,18 @@ function recordRecentWord(word) {
   renderRecentTray();
 }
 
+function clearRecentWords() {
+  recentWords = [];
+  try {
+    sessionStorage.removeItem('speak_recent_words');
+  } catch {}
+  renderRecentTray();
+}
+
 function renderRecentTray() {
+  if (recentCountBadge) recentCountBadge.textContent = String(recentWords.length);
+  if (clearRecentBtn) clearRecentBtn.disabled = recentWords.length === 0;
+
   if (!recentTray) return;
   recentTray.innerHTML = '';
 
@@ -672,9 +719,105 @@ function dockBrandHeader() {
   scheduleResize();
 }
 
-// --- Speed & Phonics Preferences ---
+// --- Settings & Preferences (All Behind Gear Dialog) ---
 function getSpeechRate() {
   return SPEEDS[currentSpeedIndex].rate;
+}
+
+function syncRadioGroup(groupEl, isMatch) {
+  if (!groupEl) return;
+  groupEl.querySelectorAll('.seg-btn').forEach((btn) => {
+    const checked = isMatch(btn);
+    btn.setAttribute('aria-checked', String(checked));
+    btn.tabIndex = checked ? 0 : -1;
+  });
+}
+
+function wireRadioGroup(groupEl, onSelect) {
+  if (!groupEl) return;
+  groupEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (btn) onSelect(btn);
+  });
+  groupEl.addEventListener('keydown', (e) => {
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
+    const buttons = Array.from(groupEl.querySelectorAll('.seg-btn'));
+    const cur = buttons.indexOf(document.activeElement);
+    if (cur === -1 || buttons.length === 0) return;
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    const nextBtn = buttons[(cur + delta + buttons.length) % buttons.length];
+    onSelect(nextBtn);
+    nextBtn.focus();
+  });
+}
+
+function applyTheme(choice) {
+  themePreference = ['light', 'dark', 'system'].includes(choice) ? choice : 'light';
+  if (themePreference === 'system') {
+    document.documentElement.removeAttribute('data-theme');
+  } else {
+    document.documentElement.setAttribute('data-theme', themePreference);
+  }
+  syncRadioGroup(themeGroup, (btn) => btn.dataset.themeChoice === themePreference);
+}
+
+function setSpeedById(speedId) {
+  const idx = SPEEDS.findIndex((s) => s.id === speedId);
+  if (idx === -1) return;
+  currentSpeedIndex = idx;
+  try {
+    localStorage.setItem('speak_speed', SPEEDS[idx].id);
+  } catch {}
+  updateSpeedUI();
+}
+
+function cycleSpeed() {
+  const next = SPEEDS[(currentSpeedIndex + 1) % SPEEDS.length];
+  setSpeedById(next.id);
+}
+
+function updateSpeedUI() {
+  const activeId = SPEEDS[currentSpeedIndex].id;
+  syncRadioGroup(speedGroup, (btn) => btn.dataset.speed === activeId);
+}
+
+function setPhonicsMode(enabled) {
+  isPhonicsMode = Boolean(enabled);
+  try {
+    localStorage.setItem('speak_phonics', String(isPhonicsMode));
+  } catch {}
+  updatePhonicsUI();
+}
+
+function togglePhonics() {
+  setPhonicsMode(!isPhonicsMode);
+}
+
+function updatePhonicsUI() {
+  syncRadioGroup(phonicsGroup, (btn) => (btn.dataset.phonics === 'true') === isPhonicsMode);
+}
+
+function populateVoiceSelect(voices) {
+  if (!voiceSelect) return;
+  voiceSelect.innerHTML = '<option value="">Automatic (clear voice)</option>';
+  for (const v of voices) {
+    const opt = document.createElement('option');
+    opt.value = v.voiceURI;
+    const tag = v.localService === false ? 'Online' : 'Device';
+    opt.textContent = `${v.name} (${tag})`;
+    if (preferredVoiceURI && (v.voiceURI === preferredVoiceURI || v.name === preferredVoiceURI)) {
+      opt.selected = true;
+    }
+    voiceSelect.appendChild(opt);
+  }
+}
+
+function updateEngineStatusUI() {
+  if (!engineStatusText) return;
+  const mode = speechEngine?.useWhisper ? 'Offline Whisper speech engine' : 'Browser speech recognition';
+  const net = navigator.onLine === false ? ' · Offline' : '';
+  engineStatusText.textContent = `${mode}${net}`;
 }
 
 function initPreferences() {
@@ -685,50 +828,24 @@ function initPreferences() {
       if (idx !== -1) currentSpeedIndex = idx;
     }
     isPhonicsMode = localStorage.getItem('speak_phonics') === 'true';
+    preferredVoiceURI = localStorage.getItem('speak_voice_uri') || '';
+    themePreference = localStorage.getItem('speak_theme') || 'light';
   } catch {}
+  speechEngine.setPreferredVoice(preferredVoiceURI);
+  applyTheme(themePreference);
   updateSpeedUI();
   updatePhonicsUI();
+  populateVoiceSelect(speechEngine.getAvailableEnglishVoices());
 }
 
-function updateSpeedUI() {
-  const speed = SPEEDS[currentSpeedIndex];
-  if (speedLabel) speedLabel.textContent = speed.label;
-  if (speedBtn) {
-    speedBtn.title = speed.title;
-    speedBtn.setAttribute('aria-label', speed.title);
-  }
+function openSettingsDialog() {
+  updateFullscreenUI();
+  updateEngineStatusUI();
+  populateVoiceSelect(speechEngine.getAvailableEnglishVoices());
+  openModal(settingsDialog);
 }
 
-function cycleSpeed() {
-  currentSpeedIndex = (currentSpeedIndex + 1) % SPEEDS.length;
-  try {
-    localStorage.setItem('speak_speed', SPEEDS[currentSpeedIndex].id);
-  } catch {}
-  updateSpeedUI();
-}
-
-function updatePhonicsUI() {
-  if (phonicsLabel) phonicsLabel.textContent = isPhonicsMode ? 'Phonics' : 'Letters';
-  if (phonicsBtn) {
-    phonicsBtn.classList.toggle('active', isPhonicsMode);
-    const title = isPhonicsMode
-      ? 'Mode: Phonics sounds (P to switch to Letters)'
-      : 'Mode: Letter names (P to switch to Phonics)';
-    phonicsBtn.title = title;
-    phonicsBtn.setAttribute('aria-label', title);
-    phonicsBtn.setAttribute('aria-pressed', String(isPhonicsMode));
-  }
-}
-
-function togglePhonics() {
-  isPhonicsMode = !isPhonicsMode;
-  try {
-    localStorage.setItem('speak_phonics', String(isPhonicsMode));
-  } catch {}
-  updatePhonicsUI();
-}
-
-// --- Core Word Flow (Race-Free, Leak-Free Lock & Zero Stale Image Flash) ---
+// --- Core Word Flow ---
 async function handleWordSelected(
   rawWord,
   { fromRecent = false, fromCatalog = false, presetIconUrl = null, autoPrint = false } = {}
@@ -778,10 +895,11 @@ async function handleWordSelected(
     renderWordLetters(word);
     updateSyllablesUI(word);
     recordRecentWord(word);
-    setMascotState('listening');
+    if (speechEngine.isEnabled) {
+      setMascotState('listening');
+    }
     announceSR(`Spelling ${word}: ${word.toLowerCase().split('').join(' ')}`);
 
-    // Immediately show cached/preset illustration OR clear stale illustration & reference from previous word
     const cached = presetIconUrl
       ? { iconUrl: presetIconUrl, isLineArt: true, referenceUrl: '', serviceName: '' }
       : peekCachedMedia(word);
@@ -801,13 +919,12 @@ async function handleWordSelected(
 
     scheduleResize();
 
-    // Deduplicated parallel media & reference lookup
     resolveWordMedia(word, signal).then((media) => {
       if (!media || myMatchSeq !== spellingMatchSeq) return;
       updateReferenceUI(media.referenceUrl, media.serviceName, word);
       const finalIcon = presetIconUrl || media.iconUrl;
       const finalLineArt = presetIconUrl ? true : media.isLineArt;
-      setDisplayMode(!!finalIcon, finalIcon, { word, isLineArt: finalLineArt });
+      setDisplayMode(Boolean(finalIcon), finalIcon, { word, isLineArt: finalLineArt });
     });
 
     if (autoPrint) {
@@ -860,11 +977,11 @@ async function requestWakeLock() {
 }
 
 function isFullscreenActive() {
-  return !!(
+  return Boolean(
     document.fullscreenElement ||
-    document.webkitFullscreenElement ||
-    document.mozFullScreenElement ||
-    document.msFullscreenElement
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement
   );
 }
 
@@ -882,25 +999,22 @@ async function toggleFullscreen() {
       else if (document.mozCancelFullScreen) await document.mozCancelFullScreen();
     }
   } catch {}
+  updateFullscreenUI();
 }
 
 function updateFullscreenUI() {
-  if (!fullscreenBtn || !fullscreenIcon || !fullscreenLabel) return;
+  if (!fullscreenToggleBtn) return;
   const inFull = isFullscreenActive();
-  fullscreenBtn.classList.toggle('active', inFull);
-  fullscreenBtn.title = inFull ? 'Exit full screen' : 'Enter full screen';
-  fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
-  fullscreenLabel.textContent = inFull ? 'Exit' : 'Fullscreen';
-  fullscreenIcon.innerHTML = inFull
-    ? '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>'
-    : '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+  fullscreenToggleBtn.setAttribute('aria-pressed', String(inFull));
+  if (fullscreenActionLabel) fullscreenActionLabel.textContent = inFull ? 'Exit full screen' : 'Full screen';
+  if (fullscreenStateBadge) fullscreenStateBadge.textContent = inFull ? 'On' : 'Off';
 }
 
 function checkFullscreenSupport() {
-  if (!fullscreenBtn) return;
+  if (!fullscreenToggleBtn) return;
   const el = document.documentElement;
-  const supported = !!(el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen);
-  if (!supported) fullscreenBtn.style.display = 'none';
+  const supported = Boolean(el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen);
+  fullscreenToggleBtn.hidden = !supported;
 }
 
 // --- Speech Engine Wiring ---
@@ -913,8 +1027,10 @@ const speechEngine = new SpeechEngine({
   onHighlightLetter: (idx) => highlightLetterAtIndex(idx),
   onFlashAll: (token) => flashAllLetters(token),
   onClearHighlights: () => clearLetterHighlights(),
+  onVoicesChanged: (voices) => populateVoiceSelect(voices),
   onWordMatched: (word) => {
-    closePictureDialog();
+    closeModal(pictureDialog);
+    closeModal(settingsDialog);
     handleWordSelected(word);
   },
   onUnmatchedSpeech: (transcript) => {
@@ -926,13 +1042,15 @@ const speechEngine = new SpeechEngine({
   },
   onWhisperProgress: (pct, text) => {
     if (loadingOverlay) loadingOverlay.style.display = 'flex';
-    if (progressBar) progressBar.style.width = `${pct}%`;
+    if (progressBar) progressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100))})`;
     if (loadingStatus) loadingStatus.textContent = text;
+    updateEngineStatusUI();
   },
   onWhisperReady: () => {
-    if (progressBar) progressBar.style.width = '100%';
+    if (progressBar) progressBar.style.transform = 'scaleX(1)';
     if (loadingStatus) loadingStatus.textContent = 'Speech engine ready';
     if (startMicBtn) startMicBtn.style.display = 'inline-flex';
+    updateEngineStatusUI();
     setTimeout(() => {
       if (loadingOverlay && loadingOverlay.style.display !== 'none') {
         loadingOverlay.style.display = 'none';
@@ -942,24 +1060,51 @@ const speechEngine = new SpeechEngine({
   },
   onWhisperError: () => {
     if (loadingOverlay) loadingOverlay.style.display = 'none';
-    setMascotState('retry', 'Speech engine unavailable — click the monkey to retry', { isError: true });
+    setMascotState('muted', 'Speech engine unavailable — click the monkey to retry', { isError: true });
     infoEl.textContent = 'Could not load offline speech engine — check your connection and retry';
   }
 });
 
 // --- Event Listeners ---
 picturesBtn?.addEventListener('click', openPictureDialog);
-closePicturesBtn?.addEventListener('click', closePictureDialog);
-pictureDialog?.addEventListener('click', (e) => {
-  if (e.target === pictureDialog) closePictureDialog();
+closePicturesBtn?.addEventListener('click', () => closeModal(pictureDialog));
+
+settingsBtn?.addEventListener('click', openSettingsDialog);
+closeSettingsBtn?.addEventListener('click', () => closeModal(settingsDialog));
+
+revealBtn?.addEventListener('click', () => setPracticeHidden(false, { speakOnReveal: true }));
+repeatBtn?.addEventListener('click', handleRepeat);
+
+wireRadioGroup(speedGroup, (btn) => setSpeedById(btn.dataset.speed));
+wireRadioGroup(phonicsGroup, (btn) => setPhonicsMode(btn.dataset.phonics === 'true'));
+wireRadioGroup(themeGroup, (btn) => {
+  applyTheme(btn.dataset.themeChoice);
+  try {
+    localStorage.setItem('speak_theme', themePreference);
+  } catch {}
 });
 
-repeatBtn?.addEventListener('click', handleRepeat);
-practiceBtn?.addEventListener('click', togglePracticeMode);
-speedBtn?.addEventListener('click', cycleSpeed);
-phonicsBtn?.addEventListener('click', togglePhonics);
-printBtn?.addEventListener('click', printCurrentWorksheet);
-fullscreenBtn?.addEventListener('click', toggleFullscreen);
+voiceSelect?.addEventListener('change', () => {
+  preferredVoiceURI = voiceSelect.value || '';
+  speechEngine.setPreferredVoice(preferredVoiceURI);
+  try {
+    if (preferredVoiceURI) localStorage.setItem('speak_voice_uri', preferredVoiceURI);
+    else localStorage.removeItem('speak_voice_uri');
+  } catch {}
+});
+
+practiceToggleBtn?.addEventListener('click', () => {
+  closeModal(settingsDialog);
+  togglePracticeMode();
+});
+
+printSheetBtn?.addEventListener('click', () => {
+  closeModal(settingsDialog);
+  printCurrentWorksheet();
+});
+
+fullscreenToggleBtn?.addEventListener('click', toggleFullscreen);
+clearRecentBtn?.addEventListener('click', clearRecentWords);
 
 syllablesEl?.addEventListener('click', () => {
   const sel = window.getSelection ? window.getSelection().toString() : '';
@@ -1004,28 +1149,22 @@ startMicBtn?.addEventListener('click', () => {
   speechEngine.startWhisperMic();
 });
 
-// Smart beforeunload: protect active sessions without blocking intentional reload button
-let allowUnload = false;
-window.addEventListener('beforeunload', (event) => {
-  if (!hasSpelledAny || allowUnload) return;
-  event.preventDefault();
-  event.returnValue = '';
-});
-
-reloadBtn?.addEventListener('click', () => {
-  allowUnload = true;
-  location.reload();
-});
-
-// Keyboard shortcuts
+// Keyboard shortcuts (disabled while any modal dialog is open)
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (pictureDialog?.open) return;
+  if (pictureDialog?.open || settingsDialog?.open) return;
   const tag = document.activeElement?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
   const key = e.key.toLowerCase();
-  if ((e.key === ' ' && tag !== 'BUTTON' && tag !== 'A' && !document.activeElement?.classList.contains('letter-glyph') && document.activeElement !== syllablesEl) || key === 'r') {
+  if (
+    (e.key === ' ' &&
+      tag !== 'BUTTON' &&
+      tag !== 'A' &&
+      !document.activeElement?.classList.contains('letter-glyph') &&
+      document.activeElement !== syllablesEl) ||
+    key === 'r'
+  ) {
     e.preventDefault();
     handleRepeat();
   } else if (key === 'm') {
@@ -1043,6 +1182,9 @@ document.addEventListener('keydown', (e) => {
   } else if (key === 'b') {
     e.preventDefault();
     openPictureDialog();
+  } else if (e.key === ',') {
+    e.preventDefault();
+    openSettingsDialog();
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && recentWords.length > 1) {
     e.preventDefault();
     const curIdx = recentWords.findIndex((w) => w.toLowerCase() === currentWord.toLowerCase());
@@ -1062,26 +1204,28 @@ window.addEventListener('offline', updateOnlineStatus);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestWakeLock();
 });
-
 window.addEventListener('focus', requestWakeLock);
-['click', 'touchstart', 'pointerdown'].forEach((evt) => {
-  window.addEventListener(evt, () => {
+window.addEventListener(
+  'pointerdown',
+  () => {
     if (!wakeLockSentinel) requestWakeLock();
-  }, { passive: true });
-});
+  },
+  { passive: true }
+);
 
 window.addEventListener('resize', scheduleResize);
 window.addEventListener('orientationchange', scheduleResize);
-if (document.fonts && document.fonts.ready) {
+if (document.fonts?.ready) {
   document.fonts.ready.then(scheduleResize);
 }
 
 // --- Bootstrap ---
+attachLightDismissFallback();
 if (loadingMascot) loadingMascot.innerHTML = renderMascotSvg('listening');
 setMascotState('listening');
-updateOnlineStatus();
 checkFullscreenSupport();
 initPreferences();
+updateOnlineStatus();
 loadRecentWords();
 renderWordLetters(currentWord);
 updateSyllablesUI(currentWord);
@@ -1096,6 +1240,7 @@ resolveWordMedia(currentWord).then((media) => {
 });
 
 speechEngine.init();
+updateEngineStatusUI();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

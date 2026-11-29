@@ -250,14 +250,6 @@ async function fetchLineArtIcon(cleanWord, signal) {
     if (hyphenUrl) return { iconUrl: hyphenUrl, isLineArt: true };
   }
 
-  const broad = await fetchJsonWithTimeout(
-    `https://api.iconify.design/search?query=${query}&limit=20`,
-    2000,
-    signal
-  );
-  const broadUrl = pickRelevantOutlineIcon(broad?.icons, cleanWord);
-  if (broadUrl) return { iconUrl: broadUrl, isLineArt: true };
-
   return { iconUrl: null, isLineArt: false };
 }
 

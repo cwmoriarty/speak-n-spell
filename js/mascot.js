@@ -29,7 +29,7 @@ const STATE_DETAILS = {
     <!-- Warm smile -->
     <path d="M26.5 40 C28.5 42.6, 35.5 42.6, 37.5 40" fill="none" stroke="#1d1a16" stroke-width="2.1" stroke-linecap="round"/>
     <!-- Subtle active listening indicator dot -->
-    <circle cx="51" cy="14" r="5" fill="#236038" stroke="#faf7f1" stroke-width="2"/>
+    <circle cx="51" cy="14" r="5" fill="var(--accent, #2d6a4f)" stroke="var(--bg, #f7f4ee)" stroke-width="2"/>
   `,
   retry: `
     ${BASE_HEAD}

@@ -1,6 +1,6 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v6';
-const MEDIA_CACHE = 'speak-n-spell-media-v6';
+const STATIC_CACHE = 'speak-n-spell-static-v7';
+const MEDIA_CACHE = 'speak-n-spell-media-v7';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
 
@@ -119,7 +119,7 @@ self.addEventListener('fetch', (event) => {
           const response = await fetch(request);
           if (response.ok) {
             const cache = await caches.open(STATIC_CACHE);
-            cache.put('./index.html', response.clone());
+            await cache.put('./index.html', response.clone());
           }
           return response;
         } catch {
@@ -143,7 +143,7 @@ self.addEventListener('fetch', (event) => {
         try {
           const res = await fetch(request);
           if (res && res.ok) {
-            cache.put(request, res.clone());
+            await cache.put(request, res.clone());
           }
           return res;
         } catch {

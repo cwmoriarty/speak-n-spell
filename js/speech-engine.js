@@ -3,9 +3,9 @@
 import { PHONICS_SOUNDS, extractTargetWord } from './syllables.js';
 
 export const SPEEDS = Object.freeze([
-  { id: 'normal', label: 'Normal', rate: 0.92, title: 'Spelling speed: Normal (S to change)' },
-  { id: 'slow', label: 'Slow', rate: 0.72, title: 'Spelling speed: Slow (S to change)' },
-  { id: 'fast', label: 'Fast', rate: 1.15, title: 'Spelling speed: Fast (S to change)' }
+  { id: 'slow', label: 'Slow', rate: 0.72 },
+  { id: 'normal', label: 'Normal', rate: 0.92 },
+  { id: 'fast', label: 'Fast', rate: 1.15 }
 ]);
 
 const WHISPER_NOISE_HALLUCINATIONS = new Set([
@@ -76,6 +76,7 @@ export class SpeechEngine {
     this.speechDetected = false;
     this.recognition = null;
     this.voices = [];
+    this.preferredVoiceURI = '';
 
     // Encapsulated playback sequence locking (prevents echo & overlapping timers)
     this.activeUtterance = null;
@@ -119,16 +120,40 @@ export class SpeechEngine {
   }
 
   loadVoices() {
-    if ('speechSynthesis' in window) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.voices = window.speechSynthesis.getVoices();
+      this.cb.onVoicesChanged?.(this.getAvailableEnglishVoices());
     }
   }
 
+  setPreferredVoice(voiceURI) {
+    this.preferredVoiceURI = String(voiceURI || '');
+  }
+
+  getAvailableEnglishVoices() {
+    if (!this.voices.length && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.voices = window.speechSynthesis.getVoices();
+    }
+    return this.voices
+      .filter((v) => !v.lang || v.lang.toLowerCase().startsWith('en'))
+      .sort((a, b) => {
+        const score = (v) =>
+          (v.localService !== false ? 20 : 0) +
+          (v.name.includes('Enhanced') || v.name.includes('Premium') || v.name.includes('Natural') || v.name.includes('Siri') ? 10 : 0);
+        return score(b) - score(a) || a.name.localeCompare(b.name);
+      });
+  }
+
   getBestVoice() {
-    if (!this.voices.length && 'speechSynthesis' in window) {
+    if (!this.voices.length && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.voices = window.speechSynthesis.getVoices();
     }
     if (!this.voices.length) return null;
+
+    if (this.preferredVoiceURI) {
+      const explicit = this.voices.find((v) => v.voiceURI === this.preferredVoiceURI || v.name === this.preferredVoiceURI);
+      if (explicit) return explicit;
+    }
 
     const isEnglish = (v) => !v.lang || v.lang.toLowerCase().startsWith('en');
 
@@ -287,8 +312,8 @@ export class SpeechEngine {
     }, 750);
   }
 
-  cancelSpeech() {
-    this.playbackToken++;
+  cancelSpeech({ resumeListening = false } = {}) {
+    const token = ++this.playbackToken;
     this.clearSpeechTimers();
     this.activeUtterance = null;
     this.isSpeaking = false;
@@ -296,6 +321,23 @@ export class SpeechEngine {
     this.cb.onClearHighlights?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
+    }
+
+    if (resumeListening && this.isEnabled) {
+      this.speechCooldownTimer = setTimeout(() => {
+        if (token !== this.playbackToken || !this.isEnabled || this.isSpeaking) return;
+        this.resetAudioBuffers();
+        if (this.useWhisper) {
+          if (this.micAudioCtx && this.micAudioCtx.state === 'suspended') {
+            this.micAudioCtx.resume().catch(() => {});
+          }
+          if (this.whisperReady && this.micGraphReady) {
+            this.cb.onListeningState?.('listening');
+          }
+        } else if (this.recognition && !this.isRecognizing) {
+          this.startRecognition();
+        }
+      }, 180);
     }
   }
 
@@ -474,40 +516,67 @@ export class SpeechEngine {
       return this.runUtteranceQueue(steps, rate, token);
     }
 
-    // Remote streaming voice path: fluent chunks (keeps each chunk under ~110 chars to avoid Chrome 15s cutoff)
+    // Remote streaming voice path: fluent chunks (keeps each chunk well under Chrome's 15s cutoff)
     const steps = [];
     if (!phonicsMode) {
-      const wordParts = trimmed.split(/\s+/);
-      const spelledOut = wordParts.map((w) => w.toUpperCase().split('').join(', ')).join('. ');
-      const prefix = `${trimmed} is spelled `;
-      const fullText = `${prefix}${spelledOut}. ${trimmed}.`;
+      if (tokens.length <= 8) {
+        const wordParts = trimmed
+          .split(/[\s\-]+/)
+          .map((w) => w.replace(/[^A-Za-z0-9]/g, ''))
+          .filter(Boolean);
+        const spelledOut = wordParts.map((w) => w.toUpperCase().split('').join(', ')).join('. ');
+        const prefix = `${trimmed} is spelled `;
+        const fullText = `${prefix}${spelledOut}. ${trimmed}.`;
 
-      const charMap = [];
-      let searchPos = prefix.length;
-      for (const t of tokens) {
-        const found = fullText.toUpperCase().indexOf(t.ch.toUpperCase(), searchPos);
-        if (found !== -1) {
-          charMap.push({ charIdx: t.charIdx, start: found });
-          searchPos = found + 1;
+        const charMap = [];
+        let searchPos = prefix.length;
+        for (const t of tokens) {
+          const found = fullText.toUpperCase().indexOf(t.ch.toUpperCase(), searchPos);
+          if (found !== -1) {
+            charMap.push({ charIdx: t.charIdx, start: found });
+            searchPos = found + 1;
+          }
         }
-      }
-      const endWordPos = fullText.lastIndexOf(trimmed);
-      if (endWordPos > searchPos) {
-        charMap.push({ charIdx: 'all', start: endWordPos });
-      }
+        const endWordPos = fullText.lastIndexOf(trimmed);
+        if (endWordPos > searchPos) {
+          charMap.push({ charIdx: 'all', start: endWordPos });
+        }
 
-      const leadInMs = Math.max(650, Math.round((prefix.length * 60) / rate));
-      const perLetterMs = Math.round(480 / rate);
-      const fallbackSchedule = tokens.map((t, idx) => ({
-        charIdx: t.charIdx,
-        delayMs: leadInMs + idx * perLetterMs
-      }));
-      fallbackSchedule.push({
-        charIdx: 'all',
-        delayMs: leadInMs + tokens.length * perLetterMs + Math.round(250 / rate)
-      });
+        const leadInMs = Math.max(650, Math.round((prefix.length * 60) / rate));
+        const perLetterMs = Math.round(480 / rate);
+        const fallbackSchedule = tokens.map((t, idx) => ({
+          charIdx: t.charIdx,
+          delayMs: leadInMs + idx * perLetterMs
+        }));
+        fallbackSchedule.push({
+          charIdx: 'all',
+          delayMs: leadInMs + tokens.length * perLetterMs + Math.round(250 / rate)
+        });
 
-      steps.push({ text: fullText, charIdx: -1, charMap, fallbackSchedule, pauseAfterMs: 0 });
+        steps.push({ text: fullText, charIdx: -1, charMap, fallbackSchedule, pauseAfterMs: 0 });
+      } else {
+        // Long words/phrases: chunk into <=6-letter segments so Slow speed never hits Chrome's 15s cap
+        steps.push({ text: `${trimmed} is spelled`, charIdx: -1, pauseAfterMs: 100 });
+        const LETTER_CHUNK = 6;
+        for (let i = 0; i < tokens.length; i += LETTER_CHUNK) {
+          const slice = tokens.slice(i, i + LETTER_CHUNK);
+          let text = '';
+          const charMap = [];
+          const fallbackSchedule = [];
+          const perLetterMs = Math.round(480 / rate);
+
+          slice.forEach((t, localIdx) => {
+            const seg = t.ch.toUpperCase();
+            const start = text ? text.length + 2 : 0;
+            text += (text ? ', ' : '') + seg;
+            charMap.push({ charIdx: t.charIdx, start });
+            fallbackSchedule.push({ charIdx: t.charIdx, delayMs: localIdx * perLetterMs });
+          });
+
+          steps.push({ text: `${text}.`, charIdx: -1, charMap, fallbackSchedule, pauseAfterMs: 90 });
+        }
+        steps.push({ text: trimmed, charIdx: 'all', pauseAfterMs: 0 });
+      }
     } else {
       // Group phonics into chunks of up to 4 letters so remote voices stay fluent AND well under 15s
       const CHUNK_SIZE = 4;
@@ -724,6 +793,8 @@ export class SpeechEngine {
       const failInit = (msg) => {
         this.whisperInitStarted = false;
         this.whisperReady = false;
+        this.isTranscribing = false;
+        this.isEnabled = false;
         try {
           worker.terminate();
         } catch {}
@@ -759,6 +830,8 @@ export class SpeechEngine {
       worker.postMessage({ type: 'init' });
     } catch (err) {
       this.whisperInitStarted = false;
+      this.isTranscribing = false;
+      this.isEnabled = false;
       this.cb.onWhisperError?.(err?.message || 'Speech engine unavailable');
     }
   }
