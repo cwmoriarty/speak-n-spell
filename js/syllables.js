@@ -132,6 +132,24 @@ export const SYLLABLE_DICT = Object.freeze({
   'because': ['be', 'cause'],
   'every': ['ev', 'ery'],
   'different': ['dif', 'fer', 'ent'],
+  'quiet': ['qui', 'et'],
+  'poem': ['po', 'em'],
+  'poet': ['po', 'et'],
+  'create': ['cre', 'ate'],
+  'idea': ['i', 'de', 'a'],
+  'giant': ['gi', 'ant'],
+  'diet': ['di', 'et'],
+  'client': ['cli', 'ent'],
+  'video': ['vid', 'e', 'o'],
+  'radio': ['ra', 'di', 'o'],
+  'studio': ['stu', 'di', 'o'],
+  'patio': ['pat', 'i', 'o'],
+  'museum': ['mu', 'se', 'um'],
+  'violin': ['vi', 'o', 'lin'],
+  'violet': ['vi', 'o', 'let'],
+  'diary': ['di', 'a', 'ry'],
+  'fluid': ['flu', 'id'],
+  'ruin': ['ru', 'in'],
   'aoife': ['Aoife'],
   'meaghan': ['Meagh', 'an']
 });
@@ -206,7 +224,13 @@ function findVowelNuclei(lower) {
       !/[sxz]$/.test(lower.slice(0, -2)) &&
       !/(?:ch|sh|ge|ce)$/.test(lower.slice(0, -1))
     ) {
-      nuclei.pop();
+      const isConsonantLes =
+        lower.length >= 4 &&
+        lower[lower.length - 3] === 'l' &&
+        !isVowelChar(lower[lower.length - 4]);
+      if (!isConsonantLes) {
+        nuclei.pop();
+      }
     }
   }
 
@@ -220,6 +244,28 @@ export function splitWordSyllables(word) {
 
   if (SYLLABLE_DICT[lower]) {
     return [...SYLLABLE_DICT[lower]];
+  }
+
+  // Plural stem lookup in SYLLABLE_DICT (e.g. "bananas", "apples", "butterflies")
+  if (lower.length >= 4 && lower.endsWith('ies')) {
+    const stemY = `${lower.slice(0, -3)}y`;
+    const base = SYLLABLE_DICT[stemY];
+    if (base && base[base.length - 1].endsWith('y')) {
+      const copy = [...base];
+      copy[copy.length - 1] = `${copy[copy.length - 1].slice(0, -1)}ies`;
+      return copy;
+    }
+  } else if (
+    lower.length >= 4 &&
+    lower.endsWith('s') &&
+    !/(?:s|x|z|ch|sh|ce|ge|se)s$/.test(lower)
+  ) {
+    const base = SYLLABLE_DICT[lower.slice(0, -1)];
+    if (base) {
+      const copy = [...base];
+      copy[copy.length - 1] = `${copy[copy.length - 1]}s`;
+      return copy;
+    }
   }
 
   // Short words, numbers, or contractions stay intact unless clearly multi-syllable
@@ -253,13 +299,13 @@ export function splitWordSyllables(word) {
       // Keep 'ck' with preceding short vowel ("chick-en", "pock-et")
       splitPoints.push(gapEnd);
     } else if (
-      // Consonant + 'le' final syllable ("ta-ble", "pur-ple", "can-dle", "bub-ble")
+      // Consonant + 'le' / 'les' final syllable ("ta-ble", "ta-bles", "can-dle", "can-dles", "pick-les")
       n === nuclei.length - 2 &&
-      lower.endsWith('le') &&
+      (lower.endsWith('le') || lower.endsWith('les')) &&
       cluster.endsWith('l') &&
       cluster.length >= 2
     ) {
-      splitPoints.push(Math.max(gapStart, gapEnd - 2));
+      splitPoints.push(cluster === 'ckl' ? gapStart + 2 : Math.max(gapStart, gapEnd - 2));
     } else {
       // Maximal onset: keep largest legal English onset with the following syllable,
       // while leaving at least one consonant in the coda when cluster length >= 2 (except digraphs).
@@ -353,13 +399,14 @@ export function extractTargetWord(transcript) {
 
   if (!candidate) return null;
 
-  const words = candidate.split(/\s+/).filter(Boolean);
+  const words = candidate
+    .split(/\s+/)
+    .map((w) => w.replace(/^['\-]+|['\-]+$/g, ''))
+    .filter((w) => /[a-z0-9]/i.test(w));
   if (words.length === 0) return null;
 
   // Limit multi-word phrases to 4 words (e.g. "Madison Square Garden", "Statue of Liberty")
-  if (words.length > 4) {
-    candidate = words.slice(0, 4).join(' ');
-  }
+  candidate = words.slice(0, 4).join(' ');
 
   // Apply custom family pronunciation overrides
   const lower = candidate.toLowerCase();

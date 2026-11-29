@@ -105,6 +105,7 @@ export class SpeechEngine {
     this.micNode = null;
     this.micMuteGain = null;
     this.micGraphReady = false;
+    this.micStartPromise = null;
 
     this.isSpeakingVoice = false;
     this.speechBuffer = [];
@@ -276,6 +277,9 @@ export class SpeechEngine {
       if (this.useWhisper) {
         if (this.micAudioCtx && this.micAudioCtx.state === 'suspended') {
           this.micAudioCtx.resume().catch(() => {});
+        }
+        if (this.whisperReady && this.micGraphReady) {
+          this.cb.onListeningState?.('listening');
         }
       } else if (this.recognition && !this.isRecognizing) {
         this.startRecognition();
@@ -765,73 +769,92 @@ export class SpeechEngine {
       this.switchToWhisper();
       return;
     }
-
-    try {
-      if (!this.micAudioCtx) {
-        this.micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (this.micAudioCtx.state === 'suspended') {
-        await this.micAudioCtx.resume();
-      }
-      if (!this.micStream) {
-        this.micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        });
-      }
-
-      if (!this.micGraphReady) {
-        this.micSource = this.micAudioCtx.createMediaStreamSource(this.micStream);
-        this.micMuteGain = this.micAudioCtx.createGain();
-        this.micMuteGain.gain.value = 0;
-
-        let workletAttached = false;
-        if (this.micAudioCtx.audioWorklet) {
-          try {
-            await this.micAudioCtx.audioWorklet.addModule(new URL('./vad-worklet.js', import.meta.url));
-            const workletNode = new AudioWorkletNode(this.micAudioCtx, 'vad-capture-processor');
-            workletNode.port.onmessage = (event) => {
-              if (event.data?.type === 'frame') {
-                this.handleMicFrame(event.data.rms, event.data.samples);
-              }
-            };
-            this.micSource.connect(workletNode);
-            workletNode.connect(this.micMuteGain);
-            this.micMuteGain.connect(this.micAudioCtx.destination);
-            this.micNode = workletNode;
-            workletAttached = true;
-          } catch {
-            workletAttached = false;
-          }
-        }
-
-        if (!workletAttached) {
-          const processor = this.micAudioCtx.createScriptProcessor(4096, 1, 1);
-          processor.onaudioprocess = (e) => {
-            const channel = e.inputBuffer.getChannelData(0);
-            let sumSquares = 0;
-            for (let i = 0; i < channel.length; i++) {
-              sumSquares += channel[i] * channel[i];
-            }
-            const rms = Math.sqrt(sumSquares / channel.length);
-            this.handleMicFrame(rms, new Float32Array(channel));
-          };
-          this.micSource.connect(processor);
-          processor.connect(this.micMuteGain);
-          this.micMuteGain.connect(this.micAudioCtx.destination);
-          this.micNode = processor;
-        }
-
-        this.micGraphReady = true;
-      }
-
-      this.cb.onListeningState?.('listening');
-    } catch {
-      this.cb.onMicBlocked?.();
+    if (this.micStartPromise) {
+      return this.micStartPromise;
     }
+
+    this.micStartPromise = (async () => {
+      try {
+        if (!this.micAudioCtx) {
+          this.micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.micAudioCtx.state === 'suspended') {
+          await this.micAudioCtx.resume();
+        }
+        if (!this.micStream) {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true
+            }
+          });
+          if (!this.isEnabled) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          this.micStream = stream;
+        }
+
+        if (!this.micGraphReady) {
+          this.micSource = this.micAudioCtx.createMediaStreamSource(this.micStream);
+          this.micMuteGain = this.micAudioCtx.createGain();
+          this.micMuteGain.gain.value = 0;
+
+          let workletAttached = false;
+          if (this.micAudioCtx.audioWorklet) {
+            try {
+              await this.micAudioCtx.audioWorklet.addModule(new URL('./vad-worklet.js', import.meta.url));
+              const workletNode = new AudioWorkletNode(this.micAudioCtx, 'vad-capture-processor');
+              workletNode.port.onmessage = (event) => {
+                if (event.data?.type === 'frame') {
+                  this.handleMicFrame(event.data.rms, event.data.samples);
+                }
+              };
+              this.micSource.connect(workletNode);
+              workletNode.connect(this.micMuteGain);
+              this.micMuteGain.connect(this.micAudioCtx.destination);
+              this.micNode = workletNode;
+              workletAttached = true;
+            } catch {
+              workletAttached = false;
+            }
+          }
+
+          if (!workletAttached) {
+            const processor = this.micAudioCtx.createScriptProcessor(4096, 1, 1);
+            processor.onaudioprocess = (e) => {
+              const channel = e.inputBuffer.getChannelData(0);
+              let sumSquares = 0;
+              for (let i = 0; i < channel.length; i++) {
+                sumSquares += channel[i] * channel[i];
+              }
+              const rms = Math.sqrt(sumSquares / channel.length);
+              this.handleMicFrame(rms, new Float32Array(channel));
+            };
+            this.micSource.connect(processor);
+            processor.connect(this.micMuteGain);
+            this.micMuteGain.connect(this.micAudioCtx.destination);
+            this.micNode = processor;
+          }
+
+          this.micGraphReady = true;
+        }
+
+        if (this.isEnabled) {
+          this.cb.onListeningState?.('listening');
+        } else if (this.micAudioCtx.state === 'running') {
+          this.micAudioCtx.suspend().catch(() => {});
+        }
+      } catch {
+        this.isEnabled = false;
+        this.cb.onMicBlocked?.();
+      } finally {
+        this.micStartPromise = null;
+      }
+    })();
+
+    return this.micStartPromise;
   }
 
   handleMicFrame(rms, samples) {

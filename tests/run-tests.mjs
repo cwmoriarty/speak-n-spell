@@ -72,24 +72,56 @@ test('extractTargetWord: custom family pronunciations', () => {
   assert.equal(extractTargetWord('Spell Megan'), 'meaghan');
 });
 
-test('extractTargetWord: rejects unmatched speech and self-echo', () => {
+test('extractTargetWord: rejects unmatched speech, punctuation-only tokens, and self-echo', () => {
   assert.equal(extractTargetWord('ill check in'), null);
   assert.equal(extractTargetWord('hello how are you'), null);
   assert.equal(extractTargetWord('How do you spell'), null);
+  assert.equal(extractTargetWord('Spell -'), null);
+  assert.equal(extractTargetWord('Spell ---'), null);
+  assert.equal(extractTargetWord('How do you spell --'), null);
+  assert.equal(extractTargetWord("Spell ''"), null);
+  assert.equal(extractTargetWord('How do you spell -- chicken'), 'chicken');
   assert.equal(extractTargetWord('cat is spelled C, A, T'), null);
   assert.equal(extractTargetWord('C, A, T spells cat'), null);
   assert.equal(extractTargetWord(''), null);
 });
 
 // 2. Syllable splitting
-test('splitWordSyllables: preserves single-syllable silent-e and -ed words', () => {
+test('splitWordSyllables: preserves single-syllable silent-e, -es, and -ed words', () => {
   assert.deepEqual(splitWordSyllables('cake'), ['cake']);
+  assert.deepEqual(splitWordSyllables('cakes'), ['cakes']);
   assert.deepEqual(splitWordSyllables('smile'), ['smile']);
+  assert.deepEqual(splitWordSyllables('smiles'), ['smiles']);
+  assert.deepEqual(splitWordSyllables('whales'), ['whales']);
   assert.deepEqual(splitWordSyllables('snake'), ['snake']);
   assert.deepEqual(splitWordSyllables('bike'), ['bike']);
   assert.deepEqual(splitWordSyllables('house'), ['house']);
   assert.deepEqual(splitWordSyllables('walked'), ['walked']);
   assert.deepEqual(splitWordSyllables('cat'), ['cat']);
+});
+
+test('splitWordSyllables: accurately splits consonant+les plurals, hiatus vowels, and dictionary plurals', () => {
+  assert.deepEqual(splitWordSyllables('apples'), ['ap', 'ples']);
+  assert.deepEqual(splitWordSyllables('tables'), ['ta', 'bles']);
+  assert.deepEqual(splitWordSyllables('candles'), ['can', 'dles']);
+  assert.deepEqual(splitWordSyllables('turtles'), ['tur', 'tles']);
+  assert.deepEqual(splitWordSyllables('bicycles'), ['bi', 'cy', 'cles']);
+  assert.deepEqual(splitWordSyllables('pickles'), ['pick', 'les']);
+  assert.deepEqual(splitWordSyllables('bananas'), ['ba', 'nan', 'as']);
+  assert.deepEqual(splitWordSyllables('elephants'), ['el', 'e', 'phants']);
+  assert.deepEqual(splitWordSyllables('butterflies'), ['but', 'ter', 'flies']);
+  assert.equal(splitWordSyllables('houses').length, 2);
+  assert.equal(splitWordSyllables('oranges').length, 3);
+
+  assert.deepEqual(splitWordSyllables('quiet'), ['qui', 'et']);
+  assert.deepEqual(splitWordSyllables('poem'), ['po', 'em']);
+  assert.deepEqual(splitWordSyllables('poet'), ['po', 'et']);
+  assert.deepEqual(splitWordSyllables('create'), ['cre', 'ate']);
+  assert.deepEqual(splitWordSyllables('idea'), ['i', 'de', 'a']);
+  assert.deepEqual(splitWordSyllables('giant'), ['gi', 'ant']);
+  assert.deepEqual(splitWordSyllables('video'), ['vid', 'e', 'o']);
+  assert.deepEqual(splitWordSyllables('radio'), ['ra', 'di', 'o']);
+  assert.deepEqual(splitWordSyllables('museum'), ['mu', 'se', 'um']);
 });
 
 test('splitWordSyllables: accurately splits digraphs, consonant+le, double consonants, and dictionary words', () => {
@@ -206,19 +238,98 @@ test('sw.js precaches all static modules, catalog items, and starter icons', () 
   }
 });
 
-// 7. Local profanity filter
+// 7. Whisper mic error recovery & concurrent getUserMedia deduplication
+await (async () => {
+  let blockedCount = 0;
+  const engineFail = new SpeechEngine({
+    onMicBlocked: () => {
+      blockedCount++;
+    }
+  });
+  engineFail.useWhisper = true;
+  engineFail.whisperReady = true;
+  // Without browser AudioContext / mediaDevices, startWhisperMic must reset isEnabled = false
+  await engineFail.startWhisperMic();
+  assert.equal(engineFail.isEnabled, false);
+  assert.equal(blockedCount, 1);
+
+  // Concurrent startWhisperMic calls must share one getUserMedia invocation
+  let gumCalls = 0;
+  const prevWindow = globalThis.window;
+  const prevNavigator = globalThis.navigator;
+  try {
+    globalThis.window = {
+      AudioContext: class {
+        constructor() {
+          this.state = 'running';
+          this.destination = {};
+        }
+        createMediaStreamSource() {
+          return { connect() {} };
+        }
+        createGain() {
+          return { gain: { value: 1 }, connect() {} };
+        }
+        createScriptProcessor() {
+          return { connect() {}, onaudioprocess: null };
+        }
+      }
+    };
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          async getUserMedia() {
+            gumCalls++;
+            await new Promise((r) => setTimeout(r, 20));
+            return { getTracks: () => [{ stop() {} }] };
+          }
+        }
+      }
+    });
+
+    let listeningNotifications = 0;
+    const engineDedup = new SpeechEngine({
+      onListeningState: (s) => {
+        if (s === 'listening') listeningNotifications++;
+      }
+    });
+    engineDedup.useWhisper = true;
+    engineDedup.whisperReady = true;
+
+    await Promise.all([engineDedup.startWhisperMic(), engineDedup.startWhisperMic()]);
+    assert.equal(gumCalls, 1, 'Concurrent startWhisperMic calls must not open duplicate streams');
+    assert.equal(listeningNotifications, 1);
+  } finally {
+    globalThis.window = prevWindow;
+    if (prevNavigator === undefined) {
+      delete globalThis.navigator;
+    } else {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+    }
+  }
+  passed++;
+})();
+
+// 8. Local profanity filter
 await (async () => {
   assert.equal(await checkIsProfane('poop'), true);
   assert.equal(await checkIsProfane('big fart'), true);
   passed++;
 })();
 
-// 8. Unslop & build stamp invariants
-test('index.html and styles.css contain no emojis, no transition-all, and Eastern TZ build stamp', () => {
+// 9. Unslop, ARIA button nesting, Service Worker v6, & build stamp invariants
+test('index.html, app.js, sw.js, and styles.css uphold ARIA, SW v6, and Eastern TZ build invariants', () => {
   const html = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
   const css = readFileSync(resolve(rootDir, 'styles.css'), 'utf8');
+  const appJs = readFileSync(resolve(rootDir, 'js/app.js'), 'utf8');
+  const swJs = readFileSync(resolve(rootDir, 'sw.js'), 'utf8');
   assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(html), 'index.html should not contain raw emojis');
   assert.ok(!/transition\s*:\s*all\b/.test(css), 'styles.css should not use transition: all');
+  assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons inside role=button');
+  assert.ok(appJs.includes('picture-card-select'), 'Picture cards must use sibling select button');
+  assert.ok(swJs.includes('speak-n-spell-static-v6'), 'sw.js must bump static cache version to v6');
+  assert.ok(swJs.includes('status: 503'), 'sw.js must provide a fallback Response when offline misses');
   assert.ok(/Built \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)/.test(html), 'Build stamp must be in Eastern TZ');
 });
 

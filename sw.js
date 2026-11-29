@@ -1,6 +1,6 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v5';
-const MEDIA_CACHE = 'speak-n-spell-media-v5';
+const STATIC_CACHE = 'speak-n-spell-static-v6';
+const MEDIA_CACHE = 'speak-n-spell-media-v6';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
 
@@ -63,11 +63,15 @@ const PRECACHE_ICONS = [
 ];
 
 async function trimMediaCache(cache) {
-  const keys = await cache.keys();
-  if (keys.length <= MAX_MEDIA_ENTRIES) return;
-  const excess = keys.length - MAX_MEDIA_ENTRIES;
-  for (let i = 0; i < excess; i++) {
-    await cache.delete(keys[i]);
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= MAX_MEDIA_ENTRIES) return;
+    const excess = keys.length - MAX_MEDIA_ENTRIES;
+    for (let i = 0; i < excess; i++) {
+      await cache.delete(keys[i]);
+    }
+  } catch {
+    // Ignore transient Cache Storage eviction errors
   }
 }
 
@@ -120,26 +124,35 @@ self.addEventListener('fetch', (event) => {
           return response;
         } catch {
           const cache = await caches.open(STATIC_CACHE);
-          return (await cache.match('./index.html')) || (await cache.match('./'));
+          return (
+            (await cache.match('./index.html')) ||
+            (await cache.match('./')) ||
+            new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+          );
         }
       })()
     );
     return;
   }
 
-  // 2. Same-origin app assets: Stale-While-Revalidate
+  // 2. Same-origin app assets: Network-first with cache fallback (prevents HTML/JS version skew across deploys)
   if (url.origin === self.location.origin) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(STATIC_CACHE);
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((res) => {
-            if (res && res.ok) cache.put(request, res.clone());
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkPromise;
+        try {
+          const res = await fetch(request);
+          if (res && res.ok) {
+            cache.put(request, res.clone());
+          }
+          return res;
+        } catch {
+          const cached = await cache.match(request);
+          return (
+            cached ||
+            new Response('', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+          );
+        }
       })()
     );
     return;

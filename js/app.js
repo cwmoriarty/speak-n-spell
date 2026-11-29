@@ -112,8 +112,14 @@ function setMascotState(state, message, { isError = false, heard = '' } = {}) {
       speechToggle.setAttribute('aria-label', 'Speech mode off');
       speechToggle.setAttribute('aria-pressed', 'false');
     } else {
-      speechToggle.title = 'Did not match command — say Spell followed by a word';
-      speechToggle.setAttribute('aria-label', 'Did not match spelling command');
+      speechToggle.title = isError
+        ? 'Speech mode on — click or press M to mute'
+        : 'Did not match command — say Spell followed by a word';
+      speechToggle.setAttribute(
+        'aria-label',
+        isError ? 'Speech mode on' : 'Did not match spelling command'
+      );
+      speechToggle.setAttribute('aria-pressed', 'true');
     }
   }
 
@@ -126,7 +132,9 @@ function setMascotState(state, message, { isError = false, heard = '' } = {}) {
     if (message) {
       promptText.textContent = message;
     } else if (state === 'listening') {
-      promptText.textContent = 'Say "Spell ______"';
+      promptText.textContent = isPracticeHidden
+        ? 'Practice mode — click any blank for a hint'
+        : 'Say "Spell ______"';
     } else if (state === 'muted') {
       promptText.textContent = 'Microphone muted — click the monkey to listen';
     } else {
@@ -457,34 +465,75 @@ function updatePrintWorksheet(word, iconUrl) {
 }
 
 async function printCurrentWorksheet() {
-  // Ensure the coloring SVG/image is decoded before opening print dialog
-  if (currentIconUrl && printArtImg && !printArtImg.complete) {
-    await Promise.race([
-      printArtImg.decode().catch(() => {}),
-      new Promise((resolve) => setTimeout(resolve, 1200))
-    ]);
+  // Wait for coloring SVG/image network load + rasterization before opening print dialog
+  if (currentIconUrl && printArtImg) {
+    if (!printArtImg.complete || printArtImg.naturalWidth === 0) {
+      await new Promise((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          printArtImg.removeEventListener('load', done);
+          printArtImg.removeEventListener('error', done);
+          resolve();
+        };
+        const timer = setTimeout(done, 1500);
+        printArtImg.addEventListener('load', done, { once: true });
+        printArtImg.addEventListener('error', done, { once: true });
+        if (printArtImg.complete && printArtImg.naturalWidth > 0) {
+          done();
+        }
+      });
+    }
+    if (typeof printArtImg.decode === 'function') {
+      await Promise.race([
+        printArtImg.decode().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 400))
+      ]);
+    }
   }
   window.print();
 }
 
 // --- Picture & Coloring Shelf Dialog ---
-function renderPictureDialog() {
+function renderPictureDialog({ focusActiveTab = false } = {}) {
   if (!pictureTabs || !pictureGrid) return;
 
   pictureTabs.innerHTML = '';
-  for (const group of PICTURE_CATALOG) {
+  PICTURE_CATALOG.forEach((group, idx) => {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.role = 'tab';
     const isActive = group.category === activePictureCategory;
     tab.className = `dialog-tab${isActive ? ' active' : ''}`;
     tab.setAttribute('aria-selected', String(isActive));
+    tab.tabIndex = isActive ? 0 : -1;
     tab.textContent = group.category;
     tab.addEventListener('click', () => {
       activePictureCategory = group.category;
       renderPictureDialog();
     });
+    tab.addEventListener('keydown', (e) => {
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') {
+        nextIdx = (idx + 1) % PICTURE_CATALOG.length;
+      } else if (e.key === 'ArrowLeft') {
+        nextIdx = (idx - 1 + PICTURE_CATALOG.length) % PICTURE_CATALOG.length;
+      } else if (e.key === 'Home') {
+        nextIdx = 0;
+      } else if (e.key === 'End') {
+        nextIdx = PICTURE_CATALOG.length - 1;
+      }
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        activePictureCategory = PICTURE_CATALOG[nextIdx].category;
+        renderPictureDialog({ focusActiveTab: true });
+      }
+    });
     pictureTabs.appendChild(tab);
+  });
+
+  if (focusActiveTab) {
+    const activeTabEl = pictureTabs.querySelector('.dialog-tab.active');
+    activeTabEl?.focus();
   }
 
   const currentGroup =
@@ -495,9 +544,11 @@ function renderPictureDialog() {
   for (const item of currentGroup.items) {
     const card = document.createElement('div');
     card.className = 'picture-card';
-    card.setAttribute('role', 'button');
-    card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `Spell ${item.word}`);
+
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'picture-card-select';
+    selectBtn.setAttribute('aria-label', `Spell ${item.word}`);
 
     const img = document.createElement('img');
     img.src = item.url;
@@ -508,6 +559,13 @@ function renderPictureDialog() {
     label.className = 'picture-card-word';
     label.textContent = item.word;
 
+    selectBtn.appendChild(img);
+    selectBtn.appendChild(label);
+    selectBtn.addEventListener('click', () => {
+      closePictureDialog();
+      handleWordSelected(item.word, { fromCatalog: true, presetIconUrl: item.url });
+    });
+
     const printAction = document.createElement('button');
     printAction.type = 'button';
     printAction.className = 'picture-card-print';
@@ -516,28 +574,13 @@ function renderPictureDialog() {
     printAction.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>';
 
-    printAction.addEventListener('click', (e) => {
-      e.stopPropagation();
+    printAction.addEventListener('click', () => {
       closePictureDialog();
       handleWordSelected(item.word, { fromCatalog: true, presetIconUrl: item.url, autoPrint: true });
     });
 
-    const selectItem = () => {
-      closePictureDialog();
-      handleWordSelected(item.word, { fromCatalog: true, presetIconUrl: item.url });
-    };
-
-    card.addEventListener('click', selectItem);
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        selectItem();
-      }
-    });
-
+    card.appendChild(selectBtn);
     card.appendChild(printAction);
-    card.appendChild(img);
-    card.appendChild(label);
     pictureGrid.appendChild(card);
   }
 }
@@ -722,7 +765,7 @@ async function handleWordSelected(
         updateReferenceUI('', '', '');
         updatePrintWorksheet('', null);
         scheduleResize();
-        setMascotState('muted', "Let's pick a different word", { isError: true });
+        setMascotState('retry', "Let's pick a different word", { isError: true });
         speechEngine.speakMessage("Let's pick a different word.", getSpeechRate(), lockToken);
         return;
       }
@@ -738,18 +781,22 @@ async function handleWordSelected(
     setMascotState('listening');
     announceSR(`Spelling ${word}: ${word.toLowerCase().split('').join(' ')}`);
 
-    // Immediately show cached/preset illustration OR clear stale illustration from previous word
+    // Immediately show cached/preset illustration OR clear stale illustration & reference from previous word
     const cached = presetIconUrl
       ? { iconUrl: presetIconUrl, isLineArt: true, referenceUrl: '', serviceName: '' }
       : peekCachedMedia(word);
+    const fallbackRefUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(word.trim().replace(/\s+/g, '_'))}`;
 
     if (cached && cached.iconUrl) {
       setDisplayMode(true, cached.iconUrl, { word, isLineArt: cached.isLineArt });
-      if (cached.referenceUrl) {
-        updateReferenceUI(cached.referenceUrl, cached.serviceName, word);
-      }
+      updateReferenceUI(
+        cached.referenceUrl || fallbackRefUrl,
+        cached.serviceName || 'Wikipedia',
+        word
+      );
     } else {
       setDisplayMode(false, null, { word });
+      updateReferenceUI(fallbackRefUrl, 'Wikipedia', word);
     }
 
     scheduleResize();
