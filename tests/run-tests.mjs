@@ -382,7 +382,9 @@ test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GP
   const manifest = readFileSync(resolve(rootDir, 'manifest.json'), 'utf8');
   const iconSvg = readFileSync(resolve(rootDir, 'icon.svg'), 'utf8');
 
-  assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(html), 'index.html should not contain raw emojis');
+  const htmlWithoutLibleft = html.replace(/<div class="libleft">[\s\S]*?<\/div>\s*<\/div>/, '');
+  assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(htmlWithoutLibleft), 'index.html controls should not contain raw emojis');
+  assert.ok(html.includes('👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>'), 'libleft must match sunblock.app signature');
   assert.ok(!/transition\s*:\s*all\b/.test(css), 'styles.css should not use transition: all');
   assert.ok(!/transition[^;]*\b(?:width|height)\b/.test(css), 'styles.css must animate transform/opacity, never width/height');
   assert.ok(css.includes('#2d6a4f') && css.includes('#74c69d'), 'styles.css must use milkweed.app light & dark accents');

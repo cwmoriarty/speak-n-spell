@@ -19,6 +19,8 @@
   --accent-ink: #ffffff;
   --accent-border: rgba(45, 106, 79, 0.34);
   --danger: #c92a2a;
+  --libleft-backdrop: rgba(247, 244, 238, 0.94);
+  --libleft-backdrop-mid: rgba(247, 244, 238, 0.72);
   --line-art-filter: none;
   --shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05);
   --shadow-card: 0 4px 16px rgba(31, 27, 22, 0.05);
@@ -53,6 +55,8 @@
     --accent-ink: #0c1f17;
     --accent-border: rgba(116, 198, 157, 0.36);
     --danger: #e5484d;
+    --libleft-backdrop: rgba(22, 21, 19, 0.94);
+    --libleft-backdrop-mid: rgba(22, 21, 19, 0.72);
     --line-art-filter: invert(0.92) hue-rotate(180deg);
     --shadow-sm: none;
     --shadow-card: none;
@@ -78,6 +82,8 @@
   --accent-ink: #0c1f17;
   --accent-border: rgba(116, 198, 157, 0.36);
   --danger: #e5484d;
+  --libleft-backdrop: rgba(22, 21, 19, 0.94);
+  --libleft-backdrop-mid: rgba(22, 21, 19, 0.72);
   --line-art-filter: invert(0.92) hue-rotate(180deg);
   --shadow-sm: none;
   --shadow-card: none;
@@ -679,35 +685,66 @@ body.has-spelled #promptText {
   color: var(--accent);
 }
 
-/* Footer Meta */
+/* Footer matching sunblock.app / cwmoriarty.com — legible contrasting fade surround */
 .libleft {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 12px 28px 8px 8px;
+  margin: -12px -28px -8px -8px;
+  background: radial-gradient(
+    ellipse at 0% 100%,
+    var(--libleft-backdrop) 0%,
+    var(--libleft-backdrop-mid) 62%,
+    transparent 100%
+  );
+  text-shadow:
+    0 0 10px var(--bg),
+    0 0 3px var(--bg),
+    0 1px 2px var(--bg);
+  opacity: 0.78;
+  transition: opacity 220ms var(--ease);
+}
+
+.libleft:hover,
+.libleft:focus-within {
+  opacity: 1;
+}
+
+.libleft-author {
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.libleft a {
+  color: var(--text-primary);
 }
 
 #info {
   font-size: 12px;
   line-height: 16px;
   color: var(--danger);
+  margin-bottom: 4px;
 }
 
-.footer-row {
+.build-meta-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--text-muted);
 }
 
 .build-meta {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 16px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  margin-top: 2px;
 }
 
 .offline-badge {
