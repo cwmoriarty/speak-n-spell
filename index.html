@@ -44,6 +44,19 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
       </div>
 
       <div class="top-controls">
+        <div id="listNav" class="list-nav" hidden aria-label="Spelling list navigation">
+          <button id="listPrevBtn" type="button" class="list-nav-btn" aria-label="Previous word in list" title="Previous word (←)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span id="listProgress" class="list-progress">1 / 1</span>
+          <button id="listNextBtn" type="button" class="list-nav-btn" aria-label="Next word in list" title="Next word (→)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button id="listExitBtn" type="button" class="list-nav-btn" aria-label="Exit spelling list" title="Exit spelling list">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
         <button id="revealBtn" type="button" class="control-btn active" hidden aria-label="Reveal hidden letters" title="Reveal full word (H)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
@@ -111,21 +124,20 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
       </section>
     </main>
 
-    <!-- Footer Meta & Recent Words Tray -->
+    <!-- Footer Status & Recent Words Tray -->
     <footer class="bottom-bar">
       <div id="bottomLeft" class="bottom-left">
-        <div class="libleft">
-          <div id="info" role="status" aria-live="polite"></div>
-          <div class="libleft-author">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-          <div class="build-meta-row">
-            <span class="build-meta">Speak N Spell v0.6 · Built 2026-11-29 19:40 EST</span>
-            <span id="offlineBadge" class="offline-badge" hidden>Offline</span>
-          </div>
-        </div>
+        <div id="info" role="status" aria-live="polite"></div>
+        <span id="offlineBadge" class="offline-badge" hidden>Offline</span>
       </div>
 
       <nav id="recentTray" class="recent-tray" aria-label="Recent words"></nav>
     </footer>
+  </div>
+
+  <div class="libleft">
+    <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/09cfedafb573c5499dd8aa3b1f5598d50467f3d1" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-03 20:34 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -196,6 +208,17 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
             <button type="button" class="seg-btn" role="radio" data-theme-choice="light" aria-checked="true">Light</button>
             <button type="button" class="seg-btn" role="radio" data-theme-choice="dark" aria-checked="false">Dark</button>
             <button type="button" class="seg-btn" role="radio" data-theme-choice="system" aria-checked="false">System</button>
+          </div>
+        </div>
+
+        <div class="settings-divider" role="separator"></div>
+
+        <div class="settings-list-section">
+          <label class="settings-label" for="spellingListInput">Weekly spelling list</label>
+          <textarea id="spellingListInput" class="settings-textarea" rows="3" placeholder="apple, banana, turtle&#10;One word per line or comma-separated"></textarea>
+          <div class="settings-list-actions">
+            <button id="startListBtn" type="button" class="settings-primary-btn">Start list</button>
+            <button id="clearListBtn" type="button" class="settings-secondary-btn">Clear list</button>
           </div>
         </div>
 

@@ -9,6 +9,7 @@ import {
   splitWordSyllables,
   getSyllables,
   checkIsProfane,
+  parseSpellingList,
   PHONICS_SOUNDS
 } from '../js/syllables.js';
 import {
@@ -382,20 +383,31 @@ test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GP
   const manifest = readFileSync(resolve(rootDir, 'manifest.json'), 'utf8');
   const iconSvg = readFileSync(resolve(rootDir, 'icon.svg'), 'utf8');
 
-  const htmlWithoutLibleft = html.replace(/<div class="libleft">[\s\S]*?<\/div>\s*<\/div>/, '');
+  const htmlWithoutLibleft = html.replace(/<div class="libleft">[\s\S]*?<\/div>/, '');
   assert.ok(!/[\u{1F300}-\u{1FAFF}]/u.test(htmlWithoutLibleft), 'index.html controls should not contain raw emojis');
-  assert.ok(html.includes('👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>'), 'libleft must match sunblock.app signature');
+  assert.ok(html.includes('👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a>'), 'libleft must match cwmoriarty ecosystem signature');
+  assert.ok(html.includes('class="libleft-updated"') && html.includes('github.com/cwmoriarty/speak-n-spell/commit/'), 'libleft must link Updated timestamp to GitHub commit');
   assert.ok(!/transition\s*:\s*all\b/.test(css), 'styles.css should not use transition: all');
   assert.ok(!/transition[^;]*\b(?:width|height)\b/.test(css), 'styles.css must animate transform/opacity, never width/height');
   assert.ok(css.includes('#2d6a4f') && css.includes('#74c69d'), 'styles.css must use milkweed.app light & dark accents');
   assert.ok(!css.includes('#236038') && !html.includes('#236038') && !manifest.includes('#236038') && !iconSvg.includes('#236038'), 'Legacy accent #236038 must be replaced everywhere');
   assert.ok(html.includes('id="settingsBtn"') && html.includes('id="settingsDialog"'), 'All config must sit behind gear settings dialog');
+  assert.ok(html.includes('id="spellingListInput"') && html.includes('id="listNav"'), 'Weekly spelling list controls must exist');
   assert.ok(html.includes('closedby="any"'), 'Modal dialogs must declare closedby="any"');
   assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
   assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
   assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
-  assert.ok(swJs.includes('speak-n-spell-static-v7'), 'sw.js must bump static cache version to v7');
-  assert.ok(/Built \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)/.test(html), 'Build stamp must be in Eastern TZ');
+  assert.ok(swJs.includes('speak-n-spell-static-v8'), 'sw.js must bump static cache version to v8');
+  assert.ok(/Updated<\/span><span class="tabular">\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)<\/span>/.test(html), 'libleft Updated stamp must be in Eastern TZ');
+});
+
+test('parseSpellingList trims, deduplicates, filters punctuation, and caps at 30 words', () => {
+  assert.deepEqual(
+    parseSpellingList('apple, Banana\nAPPLE, ---, ice-cream\n\n  turtle  '),
+    ['apple', 'Banana', 'ice-cream', 'turtle']
+  );
+  const big = Array.from({ length: 40 }, (_, i) => `word${i}`).join('\n');
+  assert.equal(parseSpellingList(big).length, 30);
 });
 
 console.log(`All ${passed} test suites passed.`);

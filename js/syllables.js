@@ -338,6 +338,25 @@ export function extractTargetWord(transcript) {
   return candidate;
 }
 
+export function parseSpellingList(raw, maxItems = 30) {
+  if (!raw || typeof raw !== 'string') return [];
+  const seen = new Set();
+  const list = [];
+  for (const part of raw.split(/[\n,]+/)) {
+    const clean = part
+      .replace(/[.,\/#!$%\^&\*;:{}=\_`~()?"]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || !/[a-z0-9]/i.test(clean)) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(clean);
+    if (list.length >= maxItems) break;
+  }
+  return list;
+}
+
 export const LOCAL_PROFANITY = new Set([
   'poop', 'poopy', 'poopoo', 'pee', 'peeing', 'fart', 'farting',
   'crap', 'crappy', 'butt', 'boob', 'boobs', 'damn', 'hell',

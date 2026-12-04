@@ -1,6 +1,6 @@
 // Speak N Spell — Main Application Controller
 
-import { getSyllables, checkIsProfane } from './syllables.js';
+import { getSyllables, checkIsProfane, parseSpellingList } from './syllables.js';
 import { PICTURE_CATALOG, peekCachedMedia, resolveWordMedia } from './media.js';
 import { SpeechEngine, SPEEDS } from './speech-engine.js';
 import { renderMascotSvg } from './mascot.js';
@@ -32,6 +32,11 @@ const recentTray = document.getElementById('recentTray');
 
 // Top Bar Buttons
 const picturesBtn = document.getElementById('picturesBtn');
+const listNav = document.getElementById('listNav');
+const listPrevBtn = document.getElementById('listPrevBtn');
+const listProgress = document.getElementById('listProgress');
+const listNextBtn = document.getElementById('listNextBtn');
+const listExitBtn = document.getElementById('listExitBtn');
 const revealBtn = document.getElementById('revealBtn');
 const repeatBtn = document.getElementById('repeatBtn');
 const settingsBtn = document.getElementById('settingsBtn');
@@ -56,6 +61,9 @@ const fullscreenActionLabel = document.getElementById('fullscreenActionLabel');
 const fullscreenStateBadge = document.getElementById('fullscreenStateBadge');
 const clearRecentBtn = document.getElementById('clearRecentBtn');
 const recentCountBadge = document.getElementById('recentCountBadge');
+const spellingListInput = document.getElementById('spellingListInput');
+const startListBtn = document.getElementById('startListBtn');
+const clearListBtn = document.getElementById('clearListBtn');
 const engineStatusText = document.getElementById('engineStatusText');
 
 // Whisper Loading Overlay & Print Worksheet
@@ -87,6 +95,8 @@ let preferredVoiceURI = '';
 let activePictureCategory = PICTURE_CATALOG[0]?.category || 'Fruit';
 let hasSpelledAny = false;
 let recentWords = [];
+let spellingList = [];
+let spellingListIndex = -1;
 
 let spellingMatchSeq = 0;
 let activeMediaController = null;
@@ -842,7 +852,71 @@ function openSettingsDialog() {
   updateFullscreenUI();
   updateEngineStatusUI();
   populateVoiceSelect(speechEngine.getAvailableEnglishVoices());
+  if (spellingListInput && spellingList.length > 0 && !spellingListInput.value.trim()) {
+    spellingListInput.value = spellingList.join('\n');
+  }
   openModal(settingsDialog);
+}
+
+// --- Weekly Spelling List Mode ---
+function updateListNavUI() {
+  if (!listNav || !listProgress) return;
+  const active = spellingList.length > 0 && spellingListIndex >= 0;
+  listNav.hidden = !active;
+  if (active) {
+    listProgress.textContent = `${spellingListIndex + 1} / ${spellingList.length}`;
+  }
+}
+
+function loadSavedSpellingList() {
+  try {
+    const saved = localStorage.getItem('speak_word_list');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        spellingList = parsed.filter((w) => typeof w === 'string' && w.trim()).slice(0, 30);
+        if (spellingListInput && spellingList.length > 0) {
+          spellingListInput.value = spellingList.join('\n');
+        }
+      }
+    }
+  } catch {}
+  updateListNavUI();
+}
+
+function startSpellingList(rawText) {
+  const parsed = parseSpellingList(rawText);
+  if (parsed.length === 0) return;
+  spellingList = parsed;
+  spellingListIndex = 0;
+  try {
+    localStorage.setItem('speak_word_list', JSON.stringify(spellingList));
+  } catch {}
+  updateListNavUI();
+  closeModal(settingsDialog);
+  handleWordSelected(spellingList[0], { fromCatalog: true });
+}
+
+function stepSpellingList(delta) {
+  if (spellingList.length === 0 || spellingListIndex < 0) return;
+  spellingListIndex = (spellingListIndex + delta + spellingList.length) % spellingList.length;
+  updateListNavUI();
+  handleWordSelected(spellingList[spellingListIndex], { fromCatalog: true });
+}
+
+function exitSpellingList() {
+  spellingListIndex = -1;
+  updateListNavUI();
+}
+
+function clearSpellingList() {
+  spellingList = [];
+  spellingListIndex = -1;
+  if (spellingListInput) spellingListInput.value = '';
+  try {
+    localStorage.removeItem('speak_word_list');
+  } catch {}
+  updateListNavUI();
 }
 
 // --- Core Word Flow ---
@@ -1106,6 +1180,12 @@ printSheetBtn?.addEventListener('click', () => {
 fullscreenToggleBtn?.addEventListener('click', toggleFullscreen);
 clearRecentBtn?.addEventListener('click', clearRecentWords);
 
+startListBtn?.addEventListener('click', () => startSpellingList(spellingListInput?.value || ''));
+clearListBtn?.addEventListener('click', clearSpellingList);
+listPrevBtn?.addEventListener('click', () => stepSpellingList(-1));
+listNextBtn?.addEventListener('click', () => stepSpellingList(1));
+listExitBtn?.addEventListener('click', exitSpellingList);
+
 syllablesEl?.addEventListener('click', () => {
   const sel = window.getSelection ? window.getSelection().toString() : '';
   if (sel.length > 0 || !currentWord || currentWord.toUpperCase() === 'NO') return;
@@ -1185,6 +1265,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === ',') {
     e.preventDefault();
     openSettingsDialog();
+  } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && spellingList.length > 0 && spellingListIndex >= 0) {
+    e.preventDefault();
+    stepSpellingList(e.key === 'ArrowRight' ? 1 : -1);
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && recentWords.length > 1) {
     e.preventDefault();
     const curIdx = recentWords.findIndex((w) => w.toLowerCase() === currentWord.toLowerCase());
@@ -1227,6 +1310,7 @@ checkFullscreenSupport();
 initPreferences();
 updateOnlineStatus();
 loadRecentWords();
+loadSavedSpellingList();
 renderWordLetters(currentWord);
 updateSyllablesUI(currentWord);
 updateReferenceUI(currentDestinationUrl, 'Wikipedia', currentWord);
