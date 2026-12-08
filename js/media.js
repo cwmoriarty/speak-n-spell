@@ -253,8 +253,18 @@ async function fetchLineArtIcon(cleanWord, signal) {
   return { iconUrl: null, isLineArt: false };
 }
 
+export function isSafeHttpsUrl(raw) {
+  if (!raw || typeof raw !== 'string') return false;
+  try {
+    return new URL(raw).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 async function fetchWikipediaSummary(cleanWord, signal) {
   const wikiSlug = encodeURIComponent(cleanWord.replace(/\s+/g, '_'));
+  const fallbackWikiUrl = `https://en.wikipedia.org/wiki/${wikiSlug}`;
   const dictUrl = `https://dict.org/bin/Dict?Form=Dict1&Query=${encodeURIComponent(cleanWord)}&Strategy=*&Database=*`;
 
   const data = await fetchJsonWithTimeout(
@@ -264,9 +274,11 @@ async function fetchWikipediaSummary(cleanWord, signal) {
   );
 
   if (data && data.type !== 'missingtitle') {
-    const referenceUrl = data.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${wikiSlug}`;
+    const rawPage = data.content_urls?.desktop?.page;
+    const referenceUrl = isSafeHttpsUrl(rawPage) ? rawPage : fallbackWikiUrl;
     const allowThumb = !NON_VISUAL_WORDS.has(cleanWord.toLowerCase()) && data.type !== 'disambiguation';
-    const thumbnailUrl = allowThumb ? (data.thumbnail?.source || null) : null;
+    const rawThumb = allowThumb ? data.thumbnail?.source : null;
+    const thumbnailUrl = isSafeHttpsUrl(rawThumb) ? rawThumb : null;
     return { referenceUrl, serviceName: 'Wikipedia', thumbnailUrl };
   }
 

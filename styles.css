@@ -240,8 +240,8 @@ a:focus-visible,
 }
 
 .list-nav-btn {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 30px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -251,7 +251,16 @@ a:focus-visible,
   border-radius: 6px;
   color: var(--text-secondary);
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.list-nav-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border);
+  flex-shrink: 0;
 }
 
 .list-nav-btn:hover {
@@ -1022,11 +1031,11 @@ dialog::backdrop {
 
 .picture-card-print {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 6px;
+  right: 6px;
   z-index: 1;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -1036,6 +1045,7 @@ dialog::backdrop {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
 }
 
@@ -1195,10 +1205,16 @@ dialog::backdrop {
   border: 1px solid var(--border);
 }
 
-.settings-secondary-btn:hover {
+.settings-secondary-btn:hover:not(:disabled) {
   background: var(--surface-raised);
   border-color: var(--border-strong);
   color: var(--text-primary);
+}
+
+.settings-primary-btn:disabled,
+.settings-secondary-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .settings-actions {
@@ -1302,18 +1318,9 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 
-/* Loading Overlay for Firefox / Whisper Engine */
-#loadingOverlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(22, 21, 19, 0.56);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  padding: 16px;
+/* Native Modal Loading Dialog for Firefox / Whisper Engine */
+.loading-dialog {
+  max-width: 380px;
 }
 
 .loadingCard {
@@ -1323,7 +1330,6 @@ dialog::backdrop {
   padding: 24px 32px;
   text-align: center;
   box-shadow: var(--shadow-md);
-  max-width: 380px;
   width: 100%;
 }
 
@@ -1334,10 +1340,10 @@ dialog::backdrop {
 }
 
 .loading-title {
+  margin: 0 0 8px 0;
   font-size: 18px;
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 8px;
 }
 
 #loadingStatus {
@@ -1370,13 +1376,20 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 
+.loading-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 #startMicBtn {
   display: none;
   align-items: center;
   justify-content: center;
   gap: 8px;
   height: 40px;
-  margin: 16px auto 0 auto;
   background: var(--accent);
   color: var(--accent-ink);
   border: none;
@@ -1387,6 +1400,25 @@ dialog::backdrop {
   font-weight: 500;
   cursor: pointer;
   transition: background-color 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.loading-dismiss-btn {
+  height: 36px;
+  padding: 0 14px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.loading-dismiss-btn:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
 }
 
 #startMicBtn:hover {
@@ -1468,6 +1500,20 @@ dialog::backdrop {
 
   .settings-select {
     max-width: 100%;
+  }
+
+  .list-nav {
+    height: 40px;
+  }
+
+  .list-nav-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .picture-card-print {
+    width: 36px;
+    height: 36px;
   }
 }
 

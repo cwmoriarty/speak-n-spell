@@ -991,6 +991,23 @@ export class SpeechEngine {
     }
   }
 
+  dismissWhisperInit() {
+    this.isEnabled = false;
+    this.isTranscribing = false;
+    if (!this.whisperReady) {
+      this.whisperInitStarted = false;
+      if (this.whisperWorker) {
+        try {
+          this.whisperWorker.terminate();
+        } catch {}
+        this.whisperWorker = null;
+      }
+    }
+    if (this.micAudioCtx && this.micAudioCtx.state === 'running') {
+      this.micAudioCtx.suspend().catch(() => {});
+    }
+  }
+
   toggleEnabled() {
     clearTimeout(this.toggleResumeTimer);
     this.playEarcon('toggle');

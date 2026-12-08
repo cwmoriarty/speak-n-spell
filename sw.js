@@ -1,8 +1,17 @@
-// Speak N Spell Service Worker — Clean Offline Caching & Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v8';
-const MEDIA_CACHE = 'speak-n-spell-media-v8';
+// Speak N Spell Service Worker — Clean Offline Caching & Persistent Bounded Media Cache
+const STATIC_CACHE = 'speak-n-spell-static-v9';
+const MEDIA_CACHE = 'speak-n-spell-media-v1';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
+
+function isAllowedMediaUrl(url) {
+  return (
+    url.protocol === 'https:' &&
+    (url.hostname === 'api.iconify.design' ||
+      url.hostname === 'upload.wikimedia.org' ||
+      url.hostname.endsWith('.wikimedia.org'))
+  );
+}
 
 const STATIC_ASSETS = [
   './',
@@ -75,21 +84,29 @@ async function trimMediaCache(cache) {
   }
 }
 
+async function warmStarterIcons() {
+  try {
+    const mediaCache = await caches.open(MEDIA_CACHE);
+    const BATCH_SIZE = 6;
+    for (let i = 0; i < PRECACHE_ICONS.length; i += BATCH_SIZE) {
+      const slice = PRECACHE_ICONS.slice(i, i + BATCH_SIZE);
+      await Promise.allSettled(
+        slice.map(async (url) => {
+          if (await mediaCache.match(url)) return;
+          const res = await fetch(url, { mode: 'cors' });
+          if (res && res.ok) await mediaCache.put(url, res);
+        })
+      );
+    }
+  } catch {
+    // Offline or blocked; icons will cache lazily on demand
+  }
+}
+
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    (async () => {
-      const staticCache = await caches.open(STATIC_CACHE);
-      await staticCache.addAll(STATIC_ASSETS);
-
-      const mediaCache = await caches.open(MEDIA_CACHE);
-      await Promise.allSettled(
-        PRECACHE_ICONS.map(async (url) => {
-          const res = await fetch(url, { mode: 'cors' });
-          if (res.ok) await mediaCache.put(url, res);
-        })
-      );
-    })()
+    caches.open(STATIC_CACHE).then((staticCache) => staticCache.addAll(STATIC_ASSETS))
   );
 });
 
@@ -101,6 +118,7 @@ self.addEventListener('activate', (event) => {
         keys.map((key) => (!ACTIVE_CACHES.has(key) ? caches.delete(key) : Promise.resolve()))
       );
       await self.clients.claim();
+      await warmStarterIcons();
     })()
   );
 });
@@ -158,8 +176,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Illustration assets (Iconify & Wikimedia): Cache-first with bounded size
-  if (url.hostname.includes('iconify.design') || url.hostname.includes('wikimedia.org')) {
+  // 3. Illustration assets (Iconify & Wikimedia): Cache-first with strict host allowlist
+  if (isAllowedMediaUrl(url)) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(MEDIA_CACHE);

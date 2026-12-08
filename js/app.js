@@ -1,7 +1,7 @@
 // Speak N Spell — Main Application Controller
 
 import { getSyllables, checkIsProfane, parseSpellingList } from './syllables.js';
-import { PICTURE_CATALOG, peekCachedMedia, resolveWordMedia } from './media.js';
+import { PICTURE_CATALOG, isSafeHttpsUrl, peekCachedMedia, resolveWordMedia } from './media.js';
 import { SpeechEngine, SPEEDS } from './speech-engine.js';
 import { renderMascotSvg } from './mascot.js';
 
@@ -72,6 +72,8 @@ const loadingMascot = document.getElementById('loadingMascot');
 const loadingStatus = document.getElementById('loadingStatus');
 const progressBar = document.getElementById('progressBar');
 const startMicBtn = document.getElementById('startMicBtn');
+const dismissLoadingBtn = document.getElementById('dismissLoadingBtn');
+const googleFontsLink = document.getElementById('googleFontsLink');
 
 const printArtFrame = document.getElementById('printArtFrame');
 const printArtImg = document.getElementById('printArtImg');
@@ -105,7 +107,15 @@ let flashClearTimer = null;
 let resizeRafId = null;
 let wakeLockSentinel = null;
 
+// Cached rendered letter glyph nodes for O(1) speech highlighting (zero querySelectorAll churn)
+let allLetterNodes = [];
+let letterNodesByIdx = [];
+let activeHighlightNodes = [];
+let upperLetterNodes = [];
+let cachedFontFamily = 'Open Sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
 const textMeasureCanvas = document.createElement('canvas');
+const textMeasureCtx = textMeasureCanvas.getContext('2d');
 
 function announceSR(text) {
   if (!srAnnouncer || !text) return;
@@ -194,42 +204,53 @@ function updateOnlineStatus() {
   updateEngineStatusUI();
 }
 
-// --- Typography & Responsive Sizing ---
-function resizeElementText(element, targetWidth, isMobileSplit) {
-  if (!element) return;
-  const text = element.textContent || '';
-  if (!text) return;
+// --- Typography & Responsive Sizing (Batched Read/Write: max 1 layout reflow) ---
+function refreshCachedFontFamily() {
+  if (!upperEl) return;
+  const fam = window.getComputedStyle(upperEl).fontFamily;
+  if (fam) cachedFontFamily = fam;
+}
 
-  const ctx = textMeasureCanvas.getContext('2d');
-  const style = window.getComputedStyle(element);
+function estimateFontSize(text, fontWeight, targetWidth, maxFontHeight) {
+  if (!text) return 0;
   const baseFontSize = 100;
-  const fontWeight = style.fontWeight || (element === upperEl ? '600' : '400');
-  const fontFamily = style.fontFamily || 'Open Sans, sans-serif';
-  ctx.font = `${fontWeight} ${baseFontSize}px ${fontFamily}`;
-
-  const measuredWidth = ctx.measureText(text).width || 1;
-  const vh = window.innerHeight || 800;
-  const maxFontHeight = isMobileSplit ? vh * 0.14 : (hasSpelledAny ? vh * 0.21 : vh * 0.19);
-  let newFontSize = Math.min((targetWidth / measuredWidth) * baseFontSize, maxFontHeight);
-  newFontSize = Math.max(24, newFontSize);
-  element.style.fontSize = `${newFontSize}px`;
-
-  const actualWidth = element.scrollWidth;
-  if (actualWidth > targetWidth && actualWidth > 0) {
-    element.style.fontSize = `${Math.max(20, newFontSize * (targetWidth / actualWidth))}px`;
+  if (textMeasureCtx) {
+    textMeasureCtx.font = `${fontWeight} ${baseFontSize}px ${cachedFontFamily}`;
   }
+  const measuredWidth = textMeasureCtx?.measureText(text).width || text.length * 60;
+  return Math.max(24, Math.min((targetWidth / measuredWidth) * baseFontSize, maxFontHeight));
 }
 
 function resizeAll() {
+  if (!upperEl || !lowerEl || !displayArea) return;
   const vw = document.documentElement.clientWidth || window.innerWidth;
+  const vh = window.innerHeight || 800;
   const isSplit = displayArea.classList.contains('has-split');
   const isMobile = vw <= 768;
   const horizontalPad = isMobile ? 32 : 64;
   const maxStage = Math.min(vw, 1440) - horizontalPad;
   const targetWidth = isSplit && !isMobile ? Math.max(220, maxStage * 0.63) : Math.max(200, maxStage);
+  const maxFontHeight = isMobile && isSplit ? vh * 0.14 : (hasSpelledAny ? vh * 0.21 : vh * 0.19);
 
-  resizeElementText(upperEl, targetWidth, isMobile && isSplit);
-  resizeElementText(lowerEl, targetWidth, isMobile && isSplit);
+  // Phase 1: Pure offscreen estimates (zero forced layout)
+  const upperSize = estimateFontSize(upperEl.textContent || '', '600', targetWidth, maxFontHeight);
+  const lowerSize = estimateFontSize(lowerEl.textContent || '', '400', targetWidth, maxFontHeight);
+
+  // Phase 2: Batch style writes
+  if (upperSize) upperEl.style.fontSize = `${upperSize}px`;
+  if (lowerSize) lowerEl.style.fontSize = `${lowerSize}px`;
+
+  // Phase 3: Batch scrollWidth reads (single layout pass)
+  const upperWidth = upperSize ? upperEl.scrollWidth : 0;
+  const lowerWidth = lowerSize ? lowerEl.scrollWidth : 0;
+
+  // Phase 4: Clamp only if overflowing targetWidth
+  if (upperWidth > targetWidth) {
+    upperEl.style.fontSize = `${Math.max(20, upperSize * (targetWidth / upperWidth))}px`;
+  }
+  if (lowerWidth > targetWidth) {
+    lowerEl.style.fontSize = `${Math.max(20, lowerSize * (targetWidth / lowerWidth))}px`;
+  }
 }
 
 function scheduleResize() {
@@ -241,14 +262,17 @@ function scheduleResize() {
 }
 
 // --- Practice Mode (Cover & Check Active Recall) ---
-function setPracticeHidden(hidden, { speakOnReveal = false } = {}) {
+function applyPracticeClasses(hidden) {
+  for (let i = 0; i < allLetterNodes.length; i++) {
+    allLetterNodes[i].classList.toggle('letter-hidden', hidden);
+    allLetterNodes[i].classList.remove('letter-peeked');
+  }
+}
+
+function setPracticeHidden(hidden, { speakOnReveal = false, cancelActiveSpeech = true } = {}) {
   isPracticeHidden = Boolean(hidden);
   document.body.classList.toggle('practice-hidden', isPracticeHidden);
-
-  document.querySelectorAll('.letter-glyph').forEach((el) => {
-    el.classList.toggle('letter-hidden', isPracticeHidden);
-    el.classList.remove('letter-peeked');
-  });
+  applyPracticeClasses(isPracticeHidden);
 
   if (revealBtn) {
     revealBtn.hidden = !isPracticeHidden;
@@ -259,10 +283,12 @@ function setPracticeHidden(hidden, { speakOnReveal = false } = {}) {
   }
 
   if (isPracticeHidden) {
-    speechEngine.cancelSpeech({ resumeListening: true });
+    if (cancelActiveSpeech) {
+      speechEngine.cancelSpeech({ resumeListening: true });
+    }
     if (promptText) promptText.textContent = 'Practice mode — click any blank for a hint';
     announceSR(
-      `Practice mode on. ${currentWord.replace(/[^A-Za-z0-9]/g, '').length} hidden letters. Select any slot for a hint.`
+      `Practice mode on. ${upperLetterNodes.length} hidden letters. Select any slot for a hint.`
     );
   } else {
     if (speechEngine.isEnabled) setMascotState('listening');
@@ -281,30 +307,32 @@ function togglePracticeMode() {
   setPracticeHidden(nextHidden, { speakOnReveal: !nextHidden });
 }
 
-// --- Interactive Letter Rendering & Sync Highlighting ---
+// --- Interactive Letter Rendering & O(1) Sync Highlighting ---
 function clearLetterHighlights() {
   clearTimeout(flashClearTimer);
-  document.querySelectorAll('.letter-glyph.highlighted-letter').forEach((el) => {
-    el.classList.remove('highlighted-letter');
-  });
+  for (let i = 0; i < activeHighlightNodes.length; i++) {
+    activeHighlightNodes[i].classList.remove('highlighted-letter');
+  }
+  activeHighlightNodes.length = 0;
 }
 
 function highlightLetterAtIndex(idx) {
-  clearTimeout(flashClearTimer);
-  document.querySelectorAll('.letter-glyph.highlighted-letter').forEach((el) => {
-    el.classList.remove('highlighted-letter');
-  });
+  clearLetterHighlights();
   if (idx < 0) return;
-  document.querySelectorAll(`.letter-glyph[data-char-idx="${idx}"]`).forEach((el) => {
-    el.classList.add('highlighted-letter');
-  });
+  const pair = letterNodesByIdx[idx];
+  if (!pair) return;
+  for (let i = 0; i < pair.length; i++) {
+    pair[i].classList.add('highlighted-letter');
+    activeHighlightNodes.push(pair[i]);
+  }
 }
 
 function flashAllLetters(token) {
-  clearTimeout(flashClearTimer);
-  document.querySelectorAll('.letter-glyph').forEach((el) => {
-    el.classList.add('highlighted-letter');
-  });
+  clearLetterHighlights();
+  for (let i = 0; i < allLetterNodes.length; i++) {
+    allLetterNodes[i].classList.add('highlighted-letter');
+    activeHighlightNodes.push(allLetterNodes[i]);
+  }
   flashClearTimer = setTimeout(() => {
     if (speechEngine.isTokenCurrent(token)) {
       clearLetterHighlights();
@@ -317,11 +345,16 @@ function onLetterTap(ch, idx) {
   if (sel.length > 0) return;
 
   if (isPracticeHidden) {
-    document.querySelectorAll(`.letter-glyph[data-char-idx="${idx}"]`).forEach((el) => {
-      el.classList.add('letter-peeked');
-    });
-    const remainingHidden = document.querySelectorAll('#resultUpper .letter-glyph.letter-hidden:not(.letter-peeked)');
-    if (remainingHidden.length === 0) {
+    const pair = letterNodesByIdx[idx];
+    if (pair) {
+      for (let i = 0; i < pair.length; i++) {
+        pair[i].classList.add('letter-peeked');
+      }
+    }
+    const anyStillHidden = upperLetterNodes.some(
+      (el) => el.classList.contains('letter-hidden') && !el.classList.contains('letter-peeked')
+    );
+    if (!anyStillHidden) {
       setPracticeHidden(false, { speakOnReveal: false });
     }
   }
@@ -332,7 +365,7 @@ function onLetterTap(ch, idx) {
   });
 }
 
-function createLetterLine(container, chars, rawChars) {
+function createLetterLine(container, chars, rawChars, isUpperLine) {
   container.innerHTML = '';
   let charIdx = 0;
 
@@ -354,7 +387,7 @@ function createLetterLine(container, chars, rawChars) {
 
     if (isAlpha) {
       const thisIdx = charIdx++;
-      span.className = 'letter-glyph';
+      span.className = isPracticeHidden ? 'letter-glyph letter-hidden' : 'letter-glyph';
       span.dataset.charIdx = String(thisIdx);
       span.setAttribute('role', 'button');
       span.setAttribute('tabindex', '0');
@@ -364,9 +397,14 @@ function createLetterLine(container, chars, rawChars) {
       span.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          e.stopPropagation();
           onLetterTap(raw, thisIdx);
         }
       });
+      allLetterNodes.push(span);
+      if (isUpperLine) upperLetterNodes.push(span);
+      if (!letterNodesByIdx[thisIdx]) letterNodesByIdx[thisIdx] = [];
+      letterNodesByIdx[thisIdx].push(span);
     }
 
     container.appendChild(span);
@@ -375,9 +413,12 @@ function createLetterLine(container, chars, rawChars) {
 
 function renderWordLetters(word) {
   clearLetterHighlights();
+  allLetterNodes = [];
+  letterNodesByIdx = [];
+  upperLetterNodes = [];
   const rawChars = word.split('');
-  createLetterLine(upperEl, word.toUpperCase().split(''), rawChars);
-  createLetterLine(lowerEl, word.toLowerCase().split(''), rawChars);
+  createLetterLine(upperEl, word.toUpperCase().split(''), rawChars, true);
+  createLetterLine(lowerEl, word.toLowerCase().split(''), rawChars, false);
 }
 
 function updateSyllablesUI(word) {
@@ -395,8 +436,8 @@ function updateSyllablesUI(word) {
 }
 
 function updateReferenceUI(url, serviceName, word) {
-  currentDestinationUrl = url || '';
-  const tooltip = word && serviceName ? `Open "${word}" on ${serviceName}` : '';
+  currentDestinationUrl = isSafeHttpsUrl(url) ? url : '';
+  const tooltip = currentDestinationUrl && word && serviceName ? `Open "${word}" on ${serviceName}` : '';
 
   if (pictureContainer) {
     pictureContainer.title = tooltip;
@@ -855,10 +896,21 @@ function openSettingsDialog() {
   if (spellingListInput && spellingList.length > 0 && !spellingListInput.value.trim()) {
     spellingListInput.value = spellingList.join('\n');
   }
+  syncSpellingListButtons();
   openModal(settingsDialog);
 }
 
 // --- Weekly Spelling List Mode ---
+function syncSpellingListButtons() {
+  const raw = spellingListInput?.value || '';
+  if (startListBtn) {
+    startListBtn.disabled = parseSpellingList(raw).length === 0;
+  }
+  if (clearListBtn) {
+    clearListBtn.disabled = spellingList.length === 0 && !raw.trim();
+  }
+}
+
 function updateListNavUI() {
   if (!listNav || !listProgress) return;
   const active = spellingList.length > 0 && spellingListIndex >= 0;
@@ -866,6 +918,7 @@ function updateListNavUI() {
   if (active) {
     listProgress.textContent = `${spellingListIndex + 1} / ${spellingList.length}`;
   }
+  syncSpellingListButtons();
 }
 
 function loadSavedSpellingList() {
@@ -886,7 +939,10 @@ function loadSavedSpellingList() {
 
 function startSpellingList(rawText) {
   const parsed = parseSpellingList(rawText);
-  if (parsed.length === 0) return;
+  if (parsed.length === 0) {
+    spellingListInput?.focus();
+    return;
+  }
   spellingList = parsed;
   spellingListIndex = 0;
   try {
@@ -894,14 +950,17 @@ function startSpellingList(rawText) {
   } catch {}
   updateListNavUI();
   closeModal(settingsDialog);
-  handleWordSelected(spellingList[0], { fromCatalog: true });
+  handleWordSelected(spellingList[0], { fromCatalog: true, keepPractice: isPracticeHidden });
 }
 
 function stepSpellingList(delta) {
   if (spellingList.length === 0 || spellingListIndex < 0) return;
   spellingListIndex = (spellingListIndex + delta + spellingList.length) % spellingList.length;
   updateListNavUI();
-  handleWordSelected(spellingList[spellingListIndex], { fromCatalog: true });
+  handleWordSelected(spellingList[spellingListIndex], {
+    fromCatalog: true,
+    keepPractice: isPracticeHidden
+  });
 }
 
 function exitSpellingList() {
@@ -922,7 +981,13 @@ function clearSpellingList() {
 // --- Core Word Flow ---
 async function handleWordSelected(
   rawWord,
-  { fromRecent = false, fromCatalog = false, presetIconUrl = null, autoPrint = false } = {}
+  {
+    fromRecent = false,
+    fromCatalog = false,
+    presetIconUrl = null,
+    autoPrint = false,
+    keepPractice = false
+  } = {}
 ) {
   const myMatchSeq = ++spellingMatchSeq;
   if (activeMediaController) activeMediaController.abort();
@@ -946,8 +1011,11 @@ async function handleWordSelected(
       }
 
       if (isBad) {
-        if (isPracticeHidden) setPracticeHidden(false);
+        if (isPracticeHidden) setPracticeHidden(false, { cancelActiveSpeech: false });
         currentWord = 'NO';
+        allLetterNodes = [];
+        letterNodesByIdx = [];
+        upperLetterNodes = [];
         setDisplayMode(false);
         upperEl.textContent = 'NO';
         lowerEl.textContent = 'no';
@@ -962,17 +1030,26 @@ async function handleWordSelected(
       }
     }
 
-    if (isPracticeHidden) setPracticeHidden(false);
+    const stayHidden = Boolean(keepPractice && isPracticeHidden && !autoPrint);
+    if (isPracticeHidden && !stayHidden) {
+      setPracticeHidden(false, { cancelActiveSpeech: false });
+    }
 
     currentWord = word;
     dockBrandHeader();
     renderWordLetters(word);
     updateSyllablesUI(word);
     recordRecentWord(word);
-    if (speechEngine.isEnabled) {
+    if (stayHidden) {
+      setPracticeHidden(true, { cancelActiveSpeech: false });
+    } else if (speechEngine.isEnabled) {
       setMascotState('listening');
     }
-    announceSR(`Spelling ${word}: ${word.toLowerCase().split('').join(' ')}`);
+    announceSR(
+      stayHidden
+        ? `Practice word ${spellingListIndex >= 0 ? spellingListIndex + 1 : ''}: ${upperLetterNodes.length} hidden letters.`
+        : `Spelling ${word}: ${word.toLowerCase().split('').join(' ')}`
+    );
 
     const cached = presetIconUrl
       ? { iconUrl: presetIconUrl, isLineArt: true, referenceUrl: '', serviceName: '' }
@@ -1010,11 +1087,15 @@ async function handleWordSelected(
     speechEngine.playEarcon(fromRecent ? 'repeat' : 'match');
     setTimeout(() => {
       if (myMatchSeq !== spellingMatchSeq || !speechEngine.isTokenCurrent(lockToken)) return;
-      speechEngine.speakWord(word, {
-        rate: getSpeechRate(),
-        phonicsMode: isPhonicsMode,
-        token: lockToken
-      });
+      if (stayHidden) {
+        speechEngine.speakMessage(word, Math.min(getSpeechRate(), 0.85), lockToken);
+      } else {
+        speechEngine.speakWord(word, {
+          rate: getSpeechRate(),
+          phonicsMode: isPhonicsMode,
+          token: lockToken
+        });
+      }
     }, 180);
   } catch (err) {
     console.warn('handleWordSelected error:', err);
@@ -1028,11 +1109,15 @@ function handleRepeat() {
   speechEngine.playEarcon('repeat');
   setTimeout(() => {
     if (!speechEngine.isTokenCurrent(lockToken)) return;
-    speechEngine.speakWord(currentWord, {
-      rate: getSpeechRate(),
-      phonicsMode: isPhonicsMode,
-      token: lockToken
-    });
+    if (isPracticeHidden) {
+      speechEngine.speakMessage(currentWord, Math.min(getSpeechRate(), 0.85), lockToken);
+    } else {
+      speechEngine.speakWord(currentWord, {
+        rate: getSpeechRate(),
+        phonicsMode: isPhonicsMode,
+        token: lockToken
+      });
+    }
   }, 160);
 }
 
@@ -1115,7 +1200,7 @@ const speechEngine = new SpeechEngine({
     infoEl.textContent = 'Microphone access blocked — allow access in browser settings and click the monkey';
   },
   onWhisperProgress: (pct, text) => {
-    if (loadingOverlay) loadingOverlay.style.display = 'flex';
+    openModal(loadingOverlay);
     if (progressBar) progressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100))})`;
     if (loadingStatus) loadingStatus.textContent = text;
     updateEngineStatusUI();
@@ -1126,14 +1211,14 @@ const speechEngine = new SpeechEngine({
     if (startMicBtn) startMicBtn.style.display = 'inline-flex';
     updateEngineStatusUI();
     setTimeout(() => {
-      if (loadingOverlay && loadingOverlay.style.display !== 'none') {
-        loadingOverlay.style.display = 'none';
+      if (loadingOverlay?.open) {
+        closeModal(loadingOverlay);
         speechEngine.startWhisperMic();
       }
     }, 700);
   },
   onWhisperError: () => {
-    if (loadingOverlay) loadingOverlay.style.display = 'none';
+    closeModal(loadingOverlay);
     setMascotState('muted', 'Speech engine unavailable — click the monkey to retry', { isError: true });
     infoEl.textContent = 'Could not load offline speech engine — check your connection and retry';
   }
@@ -1180,6 +1265,7 @@ printSheetBtn?.addEventListener('click', () => {
 fullscreenToggleBtn?.addEventListener('click', toggleFullscreen);
 clearRecentBtn?.addEventListener('click', clearRecentWords);
 
+spellingListInput?.addEventListener('input', syncSpellingListButtons);
 startListBtn?.addEventListener('click', () => startSpellingList(spellingListInput?.value || ''));
 clearListBtn?.addEventListener('click', clearSpellingList);
 listPrevBtn?.addEventListener('click', () => stepSpellingList(-1));
@@ -1194,18 +1280,20 @@ syllablesEl?.addEventListener('click', () => {
 syllablesEl?.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && currentWord && currentWord.toUpperCase() !== 'NO') {
     e.preventDefault();
+    e.stopPropagation();
     speechEngine.speakSlowWord(currentWord);
   }
 });
 
 pictureContainer?.addEventListener('click', () => {
-  if (currentDestinationUrl) {
+  if (isSafeHttpsUrl(currentDestinationUrl)) {
     window.open(currentDestinationUrl, '_blank', 'noopener,noreferrer');
   }
 });
 pictureContainer?.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && currentDestinationUrl) {
+  if ((e.key === 'Enter' || e.key === ' ') && isSafeHttpsUrl(currentDestinationUrl)) {
     e.preventDefault();
+    e.stopPropagation();
     window.open(currentDestinationUrl, '_blank', 'noopener,noreferrer');
   }
 });
@@ -1217,34 +1305,52 @@ speechToggle?.addEventListener('click', () => {
   if (enabled) {
     infoEl.textContent = '';
     requestWakeLock();
-    setMascotState('listening');
+    if (speechEngine.useWhisper && !speechEngine.whisperReady) {
+      setMascotState('retry', 'Loading speech engine...');
+    } else {
+      setMascotState('listening');
+    }
   } else {
     setMascotState('muted');
   }
 });
 
+function dismissWhisperLoading() {
+  closeModal(loadingOverlay);
+  speechEngine.dismissWhisperInit();
+  setMascotState('muted', 'Voice paused — use Pictures or click the monkey to load voice');
+}
+
 startMicBtn?.addEventListener('click', () => {
-  if (loadingOverlay) loadingOverlay.style.display = 'none';
+  closeModal(loadingOverlay);
   requestWakeLock();
   speechEngine.startWhisperMic();
+});
+dismissLoadingBtn?.addEventListener('click', dismissWhisperLoading);
+loadingOverlay?.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  dismissWhisperLoading();
 });
 
 // Keyboard shortcuts (disabled while any modal dialog is open)
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (pictureDialog?.open || settingsDialog?.open) return;
-  const tag = document.activeElement?.tagName;
+  if (pictureDialog?.open || settingsDialog?.open || loadingOverlay?.open) return;
+  const active = document.activeElement;
+  const tag = active?.tagName;
+  const role = active?.getAttribute?.('role') || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+  const isInteractiveFocused =
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    role === 'button' ||
+    role === 'link' ||
+    role === 'tab' ||
+    role === 'radio';
+
   const key = e.key.toLowerCase();
-  if (
-    (e.key === ' ' &&
-      tag !== 'BUTTON' &&
-      tag !== 'A' &&
-      !document.activeElement?.classList.contains('letter-glyph') &&
-      document.activeElement !== syllablesEl) ||
-    key === 'r'
-  ) {
+  if ((e.key === ' ' && !isInteractiveFocused) || key === 'r') {
     e.preventDefault();
     handleRepeat();
   } else if (key === 'm') {
@@ -1298,8 +1404,23 @@ window.addEventListener(
 
 window.addEventListener('resize', scheduleResize);
 window.addEventListener('orientationchange', scheduleResize);
+
+// Activate non-blocking Google Fonts stylesheet without inline JS (CSP-safe)
+if (googleFontsLink) {
+  if (googleFontsLink.sheet) {
+    googleFontsLink.media = 'all';
+  } else {
+    googleFontsLink.addEventListener('load', () => {
+      googleFontsLink.media = 'all';
+    }, { once: true });
+  }
+}
+
 if (document.fonts?.ready) {
-  document.fonts.ready.then(scheduleResize);
+  document.fonts.ready.then(() => {
+    refreshCachedFontFamily();
+    scheduleResize();
+  });
 }
 
 // --- Bootstrap ---
@@ -1315,13 +1436,9 @@ renderWordLetters(currentWord);
 updateSyllablesUI(currentWord);
 updateReferenceUI(currentDestinationUrl, 'Wikipedia', currentWord);
 updatePrintWorksheet(currentWord, null);
+refreshCachedFontFamily();
 requestWakeLock();
 scheduleResize();
-
-resolveWordMedia(currentWord).then((media) => {
-  if (!media || currentWord !== 'wonderful') return;
-  updateReferenceUI(media.referenceUrl, media.serviceName, currentWord);
-});
 
 speechEngine.init();
 updateEngineStatusUI();

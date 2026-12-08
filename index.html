@@ -10,6 +10,8 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://api.iconify.design https://upload.wikimedia.org; connect-src 'self' https://api.iconify.design https://en.wikipedia.org https://upload.wikimedia.org https://vector.profanity.dev https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Speak N Spell</title>
   <meta name="description" content="Voice-controlled spelling desk and printable coloring cards for kids.">
   <link rel="manifest" href="manifest.json">
@@ -21,7 +23,8 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link id="googleFontsLink" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="styles.css">
 </head>
 
@@ -52,6 +55,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
           <button id="listNextBtn" type="button" class="list-nav-btn" aria-label="Next word in list" title="Next word (→)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
           </button>
+          <span class="list-nav-sep" aria-hidden="true"></span>
           <button id="listExitBtn" type="button" class="list-nav-btn" aria-label="Exit spelling list" title="Exit spelling list">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
@@ -137,7 +141,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <div class="libleft">
     <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/09cfedafb573c5499dd8aa3b1f5598d50467f3d1" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-03 20:34 EST</span></a>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/5ea66e39e267ff98f25f0dc81ae1d38935edd1fb" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-08 05:05 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -288,26 +292,29 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
     </div>
   </dialog>
 
-  <!-- Loading Overlay for Firefox / Whisper Fallback -->
-  <div id="loadingOverlay" role="dialog" aria-modal="true" aria-labelledby="loadingTitle">
+  <!-- Loading Dialog for Firefox / Whisper Fallback (native modal traps focus & allows dismissal) -->
+  <dialog id="loadingOverlay" class="modal-dialog loading-dialog" aria-labelledby="loadingTitle">
     <div class="loadingCard">
       <div id="loadingMascot" class="loading-mascot"></div>
-      <div id="loadingTitle" class="loading-title">Setting up voice mode</div>
+      <h1 id="loadingTitle" class="loading-title">Setting up voice mode</h1>
       <div id="loadingStatus">Downloading speech engine...</div>
       <div class="progressBarTrack">
         <div id="progressBar"></div>
       </div>
       <div id="loadingSubtext">Downloads once and caches locally (~40 MB)</div>
-      <button id="startMicBtn" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-          <line x1="12" y1="19" x2="12" y2="22"/>
-        </svg>
-        <span>Start listening</span>
-      </button>
+      <div class="loading-actions">
+        <button id="startMicBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+          <span>Start listening</span>
+        </button>
+        <button id="dismissLoadingBtn" type="button" class="loading-dismiss-btn">Use without voice</button>
+      </div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Printable Coloring & Handwriting Practice Worksheet -->
   <section id="printWorksheet" aria-hidden="true">

@@ -15,6 +15,7 @@ import {
 import {
   OFFLINE_STARTER_ICONS,
   PICTURE_CATALOG,
+  isSafeHttpsUrl,
   singularizeWord,
   pickRelevantOutlineIcon,
   peekCachedMedia
@@ -397,8 +398,47 @@ test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GP
   assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
   assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
   assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
-  assert.ok(swJs.includes('speak-n-spell-static-v8'), 'sw.js must bump static cache version to v8');
+  assert.ok(swJs.includes('speak-n-spell-static-v9'), 'sw.js must bump static cache version to v9');
+  assert.ok(swJs.includes('speak-n-spell-media-v1'), 'sw.js must decouple persistent media cache from static cache');
+  assert.ok(!swJs.includes("hostname.includes('iconify.design')"), 'sw.js must use strict hostname validation, not .includes()');
+  assert.ok(html.includes('http-equiv="Content-Security-Policy"'), 'index.html must include a CSP meta tag');
+  assert.ok(html.includes('name="referrer" content="no-referrer"'), 'index.html must set no-referrer policy');
+  assert.ok(!html.includes('onload='), 'index.html must not contain inline event handlers blocked by strict CSP');
+  assert.ok(html.includes('<dialog id="loadingOverlay"') && html.includes('id="dismissLoadingBtn"'), 'Whisper loading overlay must be a native dismissible dialog');
+  assert.ok(html.includes('id="googleFontsLink"') && html.includes('media="print"'), 'Google Fonts must load asynchronously without blocking FCP');
+  assert.ok(html.includes('class="list-nav-sep"'), 'list-nav must separate Next from Exit button');
+  assert.ok(!appJs.includes("currentWord !== 'wonderful'"), 'Bootstrap must not fire unnecessary resolveWordMedia calls for initial word');
   assert.ok(/Updated<\/span><span class="tabular">\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)<\/span>/.test(html), 'libleft Updated stamp must be in Eastern TZ');
+});
+
+test('isSafeHttpsUrl rejects non-https schemes and spoofed inputs', () => {
+  assert.equal(isSafeHttpsUrl('https://en.wikipedia.org/wiki/Apple'), true);
+  assert.equal(isSafeHttpsUrl('https://upload.wikimedia.org/wikipedia/commons/a.png'), true);
+  assert.equal(isSafeHttpsUrl('http://en.wikipedia.org/wiki/Apple'), false);
+  assert.equal(isSafeHttpsUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpsUrl('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHttpsUrl(''), false);
+  assert.equal(isSafeHttpsUrl(null), false);
+});
+
+test('SpeechEngine.dismissWhisperInit terminates pending worker and disables voice', () => {
+  let terminated = false;
+  const eng = new SpeechEngine();
+  eng.useWhisper = true;
+  eng.whisperInitStarted = true;
+  eng.whisperReady = false;
+  eng.isTranscribing = true;
+  eng.whisperWorker = {
+    terminate() {
+      terminated = true;
+    }
+  };
+  eng.dismissWhisperInit();
+  assert.equal(terminated, true);
+  assert.equal(eng.whisperWorker, null);
+  assert.equal(eng.whisperInitStarted, false);
+  assert.equal(eng.isTranscribing, false);
+  assert.equal(eng.isEnabled, false);
 });
 
 test('parseSpellingList trims, deduplicates, filters punctuation, and caps at 30 words', () => {
