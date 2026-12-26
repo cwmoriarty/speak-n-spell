@@ -22,6 +22,9 @@ export const SYLLABLE_DICT = Object.freeze({
   'madison square garden': ['Mad', 'i', 'son', 'Square', 'Gar', 'den'],
   'new york': ['New', 'York'],
   'orange': ['or', 'ange'],
+  'oranges': ['or', 'an', 'ges'],
+  'hedgehog': ['hedge', 'hog'],
+  'fireworks': ['fire', 'works'],
   'zebra': ['ze', 'bra'],
   'crocodile': ['croc', 'o', 'dile'],
   'hippopotamus': ['hip', 'po', 'pot', 'a', 'mus'],
@@ -109,12 +112,41 @@ function findVowelNuclei(lower) {
 
     if (isVowelChar(ch) && !isYConsonant) {
       const rest = lower.slice(i);
+      // Keep 'io' / 'ia' unified in -tion/-sion/-shion/-cial/-tial suffixes ("ac-tion", "cu-shion", "spe-cial")
+      if (
+        (ch === 'i' && (rest[1] === 'o' || rest[1] === 'a')) &&
+        i >= 2 &&
+        /[stcgh]/.test(lower[i - 1]) &&
+        /^(?:io|ia)(?:n|ns|l|ls|ly)$/.test(rest)
+      ) {
+        nuclei.push({ start: i, end: i + 2 });
+        i += 2;
+        continue;
+      }
       const team = rest.match(VOWEL_TEAMS);
       const len = team ? team[0].length : 1;
       nuclei.push({ start: i, end: i + len });
       i += len;
     } else {
       i++;
+    }
+  }
+
+  // Drop internal silent 'e' before consonant suffixes (-ful, -less, -ness, -ment, -ly)
+  // e.g. "careful" -> "care-ful", "lonely" -> "lone-ly", "excitement" -> "ex-cite-ment"
+  const suffixMatch = lower.match(/(ful|less|ness|ments?|ly)$/);
+  if (suffixMatch && nuclei.length > 2) {
+    const eIdx = lower.length - suffixMatch[0].length - 1;
+    if (
+      eIdx >= 2 &&
+      lower[eIdx] === 'e' &&
+      !isVowelChar(lower[eIdx - 1]) &&
+      !(lower[eIdx - 1] === 'l' && !isVowelChar(lower[eIdx - 2]))
+    ) {
+      const silentPos = nuclei.findIndex((n) => n.start === eIdx && n.end === eIdx + 1);
+      if (silentPos > 0) {
+        nuclei.splice(silentPos, 1);
+      }
     }
   }
 
@@ -138,12 +170,12 @@ function findVowelNuclei(lower) {
     ) {
       nuclei.pop();
     } else if (
-      // Silent '-es' plural after silent e (e.g. "cakes", "smiles", "houses" keeps 2 when sibilant)
+      // Silent '-es' plural after silent e (e.g. "cakes", "smiles"; sibilants "wishes", "watches", "houses", "pages" keep syllable)
       last.start === lower.length - 2 &&
       lower.endsWith('es') &&
       lower.length >= 4 &&
-      !/[sxz]$/.test(lower.slice(0, -2)) &&
-      !/(?:ch|sh|ge|ce)$/.test(lower.slice(0, -1))
+      !/(?:s|x|z|ch|sh)$/.test(lower.slice(0, -2)) &&
+      !/(?:ge|ce|se|ze)$/.test(lower.slice(0, -1))
     ) {
       const isConsonantLes =
         lower.length >= 4 &&
@@ -189,6 +221,15 @@ export function splitWordSyllables(word) {
     }
   }
 
+  // Hyphenated compounds: split each sub-word cleanly (e.g. "merry-go-round" -> ['mer', 'ry', 'go', 'round'])
+  if (trimmed.includes('-') && /^[a-z]+(?:-[a-z]+)+$/i.test(trimmed)) {
+    const subParts = [];
+    for (const seg of trimmed.split('-')) {
+      subParts.push(...splitWordSyllables(seg));
+    }
+    return subParts;
+  }
+
   // Short words, numbers, or contractions stay intact unless clearly multi-syllable
   if (lower.length <= 3 || /[^a-z]/i.test(lower)) {
     return [trimmed];
@@ -198,6 +239,7 @@ export function splitWordSyllables(word) {
   if (nuclei.length <= 1) {
     return [trimmed];
   }
+  const suffixMatch = lower.match(/(ful|less|ness|ments?|ly)$/);
 
   const splitPoints = [];
   for (let n = 0; n < nuclei.length - 1; n++) {
@@ -210,14 +252,28 @@ export function splitWordSyllables(word) {
     if (cluster.length === 0) {
       // Adjacent separate vowels (e.g., "li-on", "pi-a-no")
       splitPoints.push(gapStart);
+    } else if (cluster === 'x') {
+      // 'x' (/ks/) closes preceding short vowel ("box-es", "fox-es", "mix-er", "tax-i")
+      splitPoints.push(gapEnd);
+    } else if (
+      // Keep internal silent 'e' attached to root before consonant suffix ("care-ful", "lone-ly")
+      suffixMatch &&
+      gapEnd === lower.length - suffixMatch[0].length &&
+      lower[gapEnd - 1] === 'e'
+    ) {
+      splitPoints.push(gapEnd);
     } else if (cluster.length === 1) {
       // V-CV (unless consonant + le at end)
       splitPoints.push(gapStart);
     } else if (cluster.length === 2 && cluster[0] === cluster[1]) {
       // Double consonant: split between them ("hap-py", "but-ter")
       splitPoints.push(gapStart + 1);
-    } else if (cluster === 'ck') {
-      // Keep 'ck' with preceding short vowel ("chick-en", "pock-et")
+    } else if (
+      cluster === 'ck' ||
+      cluster === 'tch' ||
+      ((cluster.endsWith('sh') || cluster.endsWith('ch')) && /^(?:es|ed|er|ers|ing)$/.test(lower.slice(gapEnd)))
+    ) {
+      // Keep 'ck'/'tch' in coda; keep 'sh'/'ch' endings before inflectional suffixes ("wish-es", "watch-es", "bench-es", "teach-er")
       splitPoints.push(gapEnd);
     } else if (
       // Consonant + 'le' / 'les' final syllable ("ta-ble", "ta-bles", "can-dle", "can-dles", "pick-les")
@@ -283,11 +339,19 @@ export function getSyllables(phrase) {
 export function extractTargetWord(transcript) {
   if (!transcript || typeof transcript !== 'string') return null;
 
-  // Reject self-speech echo phrasing
-  if (/\bis\s+spelled\b|\bspells\b/i.test(transcript)) return null;
+  // Normalize curly/smart apostrophes, quotes, and dashes from iOS/Safari/Whisper
+  const normalized = transcript
+    .replace(/[\u2018\u2019\u201B\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201F\u2033]/g, '"')
+    .replace(/[\u2013\u2014]/g, ' ');
+
+  // Reject self-speech echo phrasing ("cat is spelled C, A, T" / "C, A, T spells cat"),
+  // while still allowing a user asking "How do you spell spells?"
+  if (/\bis\s+spelled\b/i.test(normalized)) return null;
+  if (/\bspells\b/i.test(normalized) && !/\bspell\s+spells\b/i.test(normalized)) return null;
 
   // Preserve internal apostrophes and hyphens while removing outer punctuation
-  const clean = transcript
+  const clean = normalized
     .replace(/[.,\/#!$%\^&\*;:{}=\_`~()?"]/g, ' ')
     .replace(/(^|\s)'+|'+(\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
@@ -394,6 +458,10 @@ export async function checkIsProfane(text, signal) {
       rememberProfanity(clean, true);
       return true;
     }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
   }
 
   try {

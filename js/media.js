@@ -100,6 +100,34 @@ const LINE_ART_PREFIXES = 'lucide,tabler,icon-park-outline,iconoir,streamline';
 const MAX_CACHE_ENTRIES = 120;
 
 const mediaCache = new Map();
+const inFlightMedia = new Map();
+
+const IRREGULAR_SINGULARS = Object.freeze({
+  children: 'child',
+  feet: 'foot',
+  geese: 'goose',
+  leaves: 'leaf',
+  lives: 'life',
+  loaves: 'loaf',
+  men: 'man',
+  mice: 'mouse',
+  people: 'person',
+  scarves: 'scarf',
+  teeth: 'tooth',
+  thieves: 'thief',
+  wives: 'wife',
+  wolves: 'wolf',
+  women: 'woman',
+  knives: 'knife',
+  elves: 'elf',
+  shelves: 'shelf',
+  calves: 'calf',
+  halves: 'half',
+  cookies: 'cookie',
+  movies: 'movie',
+  brownies: 'brownie',
+  smoothies: 'smoothie'
+});
 
 function rememberCache(key, value) {
   if (mediaCache.size >= MAX_CACHE_ENTRIES) {
@@ -111,10 +139,21 @@ function rememberCache(key, value) {
 
 export function singularizeWord(word) {
   const lower = String(word || '').toLowerCase().trim();
+  if (IRREGULAR_SINGULARS[lower]) return IRREGULAR_SINGULARS[lower];
   if (lower.length <= 3 || lower.includes(' ')) return lower;
   if (lower.endsWith('ies') && lower.length > 4) return `${lower.slice(0, -3)}y`;
-  if (/(?:ches|shes|xes|zes|ses)$/.test(lower) && lower.length > 4) return lower.slice(0, -2);
-  if (lower.endsWith('s') && !/(?:ss|us|is)$/.test(lower)) return lower.slice(0, -1);
+  if (/(?:tomato|potato|hero|echo|volcano|tornado|torpedo|mosquito)es$/.test(lower)) {
+    return lower.slice(0, -2);
+  }
+  if (/(?:ches|shes|xes|zzes|sses)$/.test(lower) && lower.length > 4) {
+    return lower.slice(0, -2);
+  }
+  if (/(?:buses|gases)$/.test(lower)) {
+    return lower.slice(0, -2);
+  }
+  if (lower.endsWith('s') && !/(?:ss|us|is|os)$/.test(lower)) {
+    return lower.slice(0, -1);
+  }
   return lower;
 }
 
@@ -299,25 +338,56 @@ export async function resolveWordMedia(word, signal) {
     return mediaCache.get(cacheKey);
   }
 
-  const [iconResult, wikiResult] = await Promise.all([
-    fetchLineArtIcon(cleanWord, signal),
-    fetchWikipediaSummary(cleanWord, signal)
-  ]);
-
-  if (signal?.aborted) {
-    return null;
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (isOffline) {
+    const singular = singularizeWord(cacheKey);
+    const starterUrl = OFFLINE_STARTER_ICONS[cacheKey] || OFFLINE_STARTER_ICONS[singular] || null;
+    const wikiSlug = encodeURIComponent(cleanWord.replace(/\s+/g, '_'));
+    return {
+      iconUrl: starterUrl,
+      isLineArt: Boolean(starterUrl),
+      referenceUrl: `https://en.wikipedia.org/wiki/${wikiSlug}`,
+      serviceName: 'Wikipedia'
+    };
   }
 
-  const finalIconUrl = iconResult.iconUrl || wikiResult.thumbnailUrl || null;
-  const isLineArt = iconResult.iconUrl ? iconResult.isLineArt : false;
+  if (!signal && inFlightMedia.has(cacheKey)) {
+    return inFlightMedia.get(cacheKey);
+  }
 
-  const resolved = {
-    iconUrl: finalIconUrl,
-    isLineArt,
-    referenceUrl: wikiResult.referenceUrl,
-    serviceName: wikiResult.serviceName
-  };
+  const lookupPromise = (async () => {
+    const [iconResult, wikiResult] = await Promise.all([
+      fetchLineArtIcon(cleanWord, signal),
+      fetchWikipediaSummary(cleanWord, signal)
+    ]);
 
-  rememberCache(cacheKey, resolved);
-  return resolved;
+    if (signal?.aborted) {
+      return null;
+    }
+
+    const finalIconUrl = iconResult.iconUrl || wikiResult.thumbnailUrl || null;
+    const isLineArt = iconResult.iconUrl ? iconResult.isLineArt : false;
+
+    const resolved = {
+      iconUrl: finalIconUrl,
+      isLineArt,
+      referenceUrl: wikiResult.referenceUrl,
+      serviceName: wikiResult.serviceName
+    };
+
+    // Only persist to session cache if still online (avoid caching transient offline failures as dict.org)
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      rememberCache(cacheKey, resolved);
+    }
+    return resolved;
+  })();
+
+  if (!signal) {
+    inFlightMedia.set(cacheKey, lookupPromise);
+  }
+  try {
+    return await lookupPromise;
+  } finally {
+    if (!signal) inFlightMedia.delete(cacheKey);
+  }
 }

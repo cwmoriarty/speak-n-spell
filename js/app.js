@@ -95,10 +95,16 @@ let isPracticeHidden = false;
 let themePreference = 'light';
 let preferredVoiceURI = '';
 let activePictureCategory = PICTURE_CATALOG[0]?.category || 'Fruit';
+let renderedPictureCategory = '';
 let hasSpelledAny = false;
 let recentWords = [];
 let spellingList = [];
 let spellingListIndex = -1;
+let lastMeterLevel = -1;
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+const darkSchemeMedia = typeof window !== 'undefined' && window.matchMedia
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
 
 let spellingMatchSeq = 0;
 let activeMediaController = null;
@@ -191,11 +197,14 @@ function setMascotState(state, message, { isError = false, heard = '' } = {}) {
 function updateVoiceMeter(level) {
   if (!voiceBars.length) return;
   const clamped = Math.max(0, Math.min(1, level));
+  const quantized = clamped > 0.05 ? Math.round(clamped * 20) / 20 : 0;
+  if (quantized === lastMeterLevel) return;
+  lastMeterLevel = quantized;
   const weights = [0.65, 1.0, 0.75];
   for (let i = 0; i < voiceBars.length; i++) {
-    const scale = clamped > 0.05 ? +(0.25 + clamped * weights[i] * 0.75).toFixed(3) : 0.25;
+    const scale = quantized > 0 ? +(0.25 + quantized * weights[i] * 0.75).toFixed(3) : 0.25;
     voiceBars[i].style.transform = `scaleY(${scale})`;
-    voiceBars[i].style.opacity = clamped > 0.05 ? '0.95' : '0.35';
+    voiceBars[i].style.opacity = quantized > 0 ? '0.95' : '0.35';
   }
 }
 
@@ -601,8 +610,12 @@ function attachLightDismissFallback() {
 }
 
 // --- Picture & Coloring Shelf Dialog ---
-function renderPictureDialog({ focusActiveTab = false } = {}) {
+function renderPictureDialog({ focusActiveTab = false, force = false } = {}) {
   if (!pictureTabs || !pictureGrid) return;
+  if (!force && !focusActiveTab && renderedPictureCategory === activePictureCategory && pictureGrid.childElementCount > 0) {
+    return;
+  }
+  renderedPictureCategory = activePictureCategory;
 
   pictureTabs.innerHTML = '';
   PICTURE_CATALOG.forEach((group, idx) => {
@@ -803,6 +816,14 @@ function wireRadioGroup(groupEl, onSelect) {
   });
 }
 
+function syncThemeColorMeta() {
+  if (!themeColorMeta) return;
+  const isDark =
+    themePreference === 'dark' ||
+    (themePreference === 'system' && Boolean(darkSchemeMedia?.matches));
+  themeColorMeta.setAttribute('content', isDark ? '#161513' : '#2d6a4f');
+}
+
 function applyTheme(choice) {
   themePreference = ['light', 'dark', 'system'].includes(choice) ? choice : 'light';
   if (themePreference === 'system') {
@@ -810,6 +831,7 @@ function applyTheme(choice) {
   } else {
     document.documentElement.setAttribute('data-theme', themePreference);
   }
+  syncThemeColorMeta();
   syncRadioGroup(themeGroup, (btn) => btn.dataset.themeChoice === themePreference);
 }
 
@@ -950,7 +972,7 @@ function startSpellingList(rawText) {
   } catch {}
   updateListNavUI();
   closeModal(settingsDialog);
-  handleWordSelected(spellingList[0], { fromCatalog: true, keepPractice: isPracticeHidden });
+  handleWordSelected(spellingList[0], { fromCatalog: true, fromList: true, keepPractice: isPracticeHidden });
 }
 
 function stepSpellingList(delta) {
@@ -959,6 +981,7 @@ function stepSpellingList(delta) {
   updateListNavUI();
   handleWordSelected(spellingList[spellingListIndex], {
     fromCatalog: true,
+    fromList: true,
     keepPractice: isPracticeHidden
   });
 }
@@ -984,6 +1007,7 @@ async function handleWordSelected(
   {
     fromRecent = false,
     fromCatalog = false,
+    fromList = false,
     presetIconUrl = null,
     autoPrint = false,
     keepPractice = false
@@ -1036,6 +1060,15 @@ async function handleWordSelected(
     }
 
     currentWord = word;
+    if (!fromList && spellingListIndex >= 0) {
+      const matchIdx = spellingList.findIndex((w) => w.toLowerCase() === word.toLowerCase());
+      if (matchIdx >= 0) {
+        spellingListIndex = matchIdx;
+        updateListNavUI();
+      } else {
+        exitSpellingList();
+      }
+    }
     dockBrandHeader();
     renderWordLetters(word);
     updateSyllablesUI(word);
@@ -1201,6 +1234,7 @@ const speechEngine = new SpeechEngine({
   },
   onWhisperProgress: (pct, text) => {
     openModal(loadingOverlay);
+    if (startMicBtn && !speechEngine.whisperReady) startMicBtn.style.display = 'none';
     if (progressBar) progressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 100))})`;
     if (loadingStatus) loadingStatus.textContent = text;
     updateEngineStatusUI();
@@ -1389,6 +1423,7 @@ document.addEventListener('keydown', (e) => {
 
 window.addEventListener('online', updateOnlineStatus);
 window.addEventListener('offline', updateOnlineStatus);
+darkSchemeMedia?.addEventListener?.('change', syncThemeColorMeta);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestWakeLock();

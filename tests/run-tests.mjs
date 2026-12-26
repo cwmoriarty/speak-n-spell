@@ -18,7 +18,8 @@ import {
   isSafeHttpsUrl,
   singularizeWord,
   pickRelevantOutlineIcon,
-  peekCachedMedia
+  peekCachedMedia,
+  resolveWordMedia
 } from '../js/media.js';
 import {
   SpeechEngine,
@@ -74,7 +75,11 @@ test('extractTargetWord: custom family pronunciations', () => {
   assert.equal(extractTargetWord('Spell Megan'), 'meaghan');
 });
 
-test('extractTargetWord: rejects unmatched speech, punctuation-only tokens, and self-echo', () => {
+test('extractTargetWord: handles smart quotes, em dashes, and "spell spells" without echo leaks', () => {
+  assert.equal(extractTargetWord('Spell “dog”'), 'dog');
+  assert.equal(extractTargetWord('How do you spell ‘don’t’?'), "don't");
+  assert.equal(extractTargetWord('Spell — cat'), 'cat');
+  assert.equal(extractTargetWord('How do you spell spells?'), 'spells');
   assert.equal(extractTargetWord('ill check in'), null);
   assert.equal(extractTargetWord('hello how are you'), null);
   assert.equal(extractTargetWord('How do you spell'), null);
@@ -128,6 +133,30 @@ test('splitWordSyllables: accurately splits consonant+les plurals, hiatus vowels
   assert.deepEqual(splitWordSyllables('butterfly'), ['but', 'ter', 'fly']);
   assert.deepEqual(splitWordSyllables('strawberry'), ['straw', 'ber', 'ry']);
   assert.deepEqual(splitWordSyllables('violin'), ['vi', 'o', 'lin']);
+
+  // Sibilant -ch/-sh/-x plurals, -tion/-cial suffixes, silent-e suffixes, and hyphenated compounds
+  assert.deepEqual(splitWordSyllables('wishes'), ['wish', 'es']);
+  assert.deepEqual(splitWordSyllables('dishes'), ['dish', 'es']);
+  assert.deepEqual(splitWordSyllables('watches'), ['watch', 'es']);
+  assert.deepEqual(splitWordSyllables('benches'), ['bench', 'es']);
+  assert.deepEqual(splitWordSyllables('kitchen'), ['kitch', 'en']);
+  assert.deepEqual(splitWordSyllables('sunshine'), ['sun', 'shine']);
+  assert.deepEqual(splitWordSyllables('cushion'), ['cu', 'shion']);
+  assert.deepEqual(splitWordSyllables('peaches'), ['peach', 'es']);
+  assert.deepEqual(splitWordSyllables('boxes'), ['box', 'es']);
+  assert.deepEqual(splitWordSyllables('foxes'), ['fox', 'es']);
+  assert.deepEqual(splitWordSyllables('action'), ['ac', 'tion']);
+  assert.deepEqual(splitWordSyllables('station'), ['sta', 'tion']);
+  assert.deepEqual(splitWordSyllables('vacation'), ['va', 'ca', 'tion']);
+  assert.deepEqual(splitWordSyllables('question'), ['ques', 'tion']);
+  assert.deepEqual(splitWordSyllables('special'), ['spe', 'cial']);
+  assert.deepEqual(splitWordSyllables('careful'), ['care', 'ful']);
+  assert.deepEqual(splitWordSyllables('lonely'), ['lone', 'ly']);
+  assert.deepEqual(splitWordSyllables('hedgehog'), ['hedge', 'hog']);
+  assert.deepEqual(splitWordSyllables('fireworks'), ['fire', 'works']);
+  assert.deepEqual(splitWordSyllables('oranges'), ['or', 'an', 'ges']);
+  assert.deepEqual(splitWordSyllables('ice-cream'), ['ice', 'cream']);
+  assert.deepEqual(splitWordSyllables('merry-go-round'), ['mer', 'ry', 'go', 'round']);
 });
 
 test('splitWordSyllables: accurately splits digraphs, consonant+le, double consonants, and dictionary words', () => {
@@ -146,12 +175,27 @@ test('splitWordSyllables: accurately splits digraphs, consonant+le, double conso
 });
 
 // 3. Icon relevance, plural singularization & instant starter cache peek
-test('singularizeWord handles regular and -ies plurals without breaking -ss/-us/-is', () => {
+test('singularizeWord handles regular, -ies, -ves, -oes, sibilants, and irregular plurals', () => {
   assert.equal(singularizeWord('apples'), 'apple');
   assert.equal(singularizeWord('butterflies'), 'butterfly');
+  assert.equal(singularizeWord('cookies'), 'cookie');
+  assert.equal(singularizeWord('movies'), 'movie');
+  assert.equal(singularizeWord('leaves'), 'leaf');
+  assert.equal(singularizeWord('wolves'), 'wolf');
+  assert.equal(singularizeWord('knives'), 'knife');
+  assert.equal(singularizeWord('tomatoes'), 'tomato');
+  assert.equal(singularizeWord('potatoes'), 'potato');
+  assert.equal(singularizeWord('houses'), 'house');
+  assert.equal(singularizeWord('horses'), 'horse');
+  assert.equal(singularizeWord('buses'), 'bus');
+  assert.equal(singularizeWord('glasses'), 'glass');
   assert.equal(singularizeWord('boxes'), 'box');
+  assert.equal(singularizeWord('mice'), 'mouse');
+  assert.equal(singularizeWord('teeth'), 'tooth');
+  assert.equal(singularizeWord('children'), 'child');
   assert.equal(singularizeWord('princess'), 'princess');
   assert.equal(singularizeWord('octopus'), 'octopus');
+  assert.equal(singularizeWord('rhinoceros'), 'rhinoceros');
   assert.equal(singularizeWord('bus'), 'bus');
 });
 
@@ -398,8 +442,10 @@ test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GP
   assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
   assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
   assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
-  assert.ok(swJs.includes('speak-n-spell-static-v9'), 'sw.js must bump static cache version to v9');
+  assert.ok(swJs.includes('speak-n-spell-static-v10'), 'sw.js must bump static cache version to v10');
   assert.ok(swJs.includes('speak-n-spell-media-v1'), 'sw.js must decouple persistent media cache from static cache');
+  assert.ok(swJs.includes('ignoreSearch: true'), 'sw.js offline fallback should ignore search params');
+  assert.ok(!swJs.includes('await cache.put('), 'sw.js must use non-blocking event.waitUntil for cache writes');
   assert.ok(!swJs.includes("hostname.includes('iconify.design')"), 'sw.js must use strict hostname validation, not .includes()');
   assert.ok(html.includes('http-equiv="Content-Security-Policy"'), 'index.html must include a CSP meta tag');
   assert.ok(html.includes('name="referrer" content="no-referrer"'), 'index.html must set no-referrer policy');
@@ -449,5 +495,44 @@ test('parseSpellingList trims, deduplicates, filters punctuation, and caps at 30
   const big = Array.from({ length: 40 }, (_, i) => `word${i}`).join('\n');
   assert.equal(parseSpellingList(big).length, 30);
 });
+
+test('SpeechEngine invalidates stale Whisper request IDs on acquireLock and ignores empty tokens', () => {
+  const eng = new SpeechEngine();
+  const reqBefore = eng.transcribeReqId;
+  eng.isTranscribing = true;
+  const tok = eng.acquireLock();
+  assert.equal(eng.transcribeReqId, reqBefore + 1);
+  assert.equal(eng.isTranscribing, false);
+
+  let queued = 0;
+  eng.runUtteranceQueue = () => {
+    queued++;
+    return tok;
+  };
+  eng.speakWord('---', { token: tok });
+  assert.equal(queued, 0, 'speakWord must not queue utterances for punctuation-only input');
+  eng.cancelSpeech();
+});
+
+await (async () => {
+  const prevNav = globalThis.navigator;
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { onLine: false }
+    });
+    const offlineMedia = await resolveWordMedia('apple');
+    assert.ok(offlineMedia.iconUrl && offlineMedia.iconUrl.includes('lucide/apple.svg'));
+    assert.equal(offlineMedia.serviceName, 'Wikipedia');
+    assert.equal(peekCachedMedia('xylophone-offline-test'), null);
+    const offlineUnknown = await resolveWordMedia('xylophone-offline-test');
+    assert.equal(offlineUnknown.serviceName, 'Wikipedia');
+    assert.equal(peekCachedMedia('xylophone-offline-test'), null, 'Offline lookup must not poison mediaCache');
+  } finally {
+    if (prevNav === undefined) delete globalThis.navigator;
+    else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
+  }
+  passed++;
+})();
 
 console.log(`All ${passed} test suites passed.`);

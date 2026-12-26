@@ -27,6 +27,15 @@ export function flattenFloat32Arrays(chunks) {
 
 export function resampleTo16k(audioData, origSampleRate) {
   if (!origSampleRate || origSampleRate === 16000) return audioData;
+  // Fast path for 48kHz (standard desktop/mobile mic rate): exact 3-tap box average
+  if (origSampleRate === 48000) {
+    const newLength = Math.floor(audioData.length / 3);
+    const result = new Float32Array(newLength);
+    for (let i = 0, j = 0; i < newLength; i++, j += 3) {
+      result[i] = (audioData[j] + audioData[j + 1] + audioData[j + 2]) * 0.33333334;
+    }
+    return result;
+  }
   const ratio = origSampleRate / 16000;
   const newLength = Math.round(audioData.length / ratio);
   const result = new Float32Array(newLength);
@@ -267,6 +276,9 @@ export class SpeechEngine {
    */
   acquireLock() {
     const token = ++this.playbackToken;
+    // Invalidate any in-flight Whisper transcription captured before TTS began
+    this.transcribeReqId++;
+    this.isTranscribing = false;
     this.clearSpeechTimers();
     this.isSpeaking = true;
     this.speechDetected = false;
@@ -314,6 +326,8 @@ export class SpeechEngine {
 
   cancelSpeech({ resumeListening = false } = {}) {
     const token = ++this.playbackToken;
+    this.transcribeReqId++;
+    this.isTranscribing = false;
     this.clearSpeechTimers();
     this.activeUtterance = null;
     this.isSpeaking = false;
@@ -487,6 +501,11 @@ export class SpeechEngine {
         const isEndOfSubword = nextChar === ' ' || nextChar === '-';
         tokens.push({ ch, charIdx: charIdx++, isEndOfSubword });
       }
+    }
+
+    if (!tokens.length) {
+      if (token !== null) this.releaseLock(token);
+      return token;
     }
 
     if (!isRemoteVoice) {
@@ -680,13 +699,18 @@ export class SpeechEngine {
         return;
       }
 
-      const lastResult = event.results[event.results.length - 1];
-      if (!lastResult || !lastResult[0]) return;
-
-      const transcript = lastResult[0].transcript.trim();
+      const startIdx = typeof event.resultIndex === 'number' ? event.resultIndex : event.results.length - 1;
+      let transcript = '';
+      for (let i = event.results.length - 1; i >= startIdx; i--) {
+        const res = event.results[i];
+        if (res && res[0] && (res.isFinal !== false || i === event.results.length - 1)) {
+          transcript = res[0].transcript.trim();
+          if (transcript) break;
+        }
+      }
       if (!transcript) return;
 
-      if (/\bis\s+spelled\b|\bspells\b/i.test(transcript)) {
+      if (/\bis\s+spelled\b/i.test(transcript) || (/\bspells\b/i.test(transcript) && !/\bspell\s+spells\b/i.test(transcript))) {
         this.speechDetected = false;
         return;
       }
@@ -803,6 +827,7 @@ export class SpeechEngine {
       };
 
       worker.onmessage = (event) => {
+        if (this.whisperWorker !== worker) return;
         const msg = event.data;
         if (!msg) return;
 
@@ -812,18 +837,20 @@ export class SpeechEngine {
           this.whisperReady = true;
           this.cb.onWhisperReady?.();
         } else if (msg.type === 'transcript') {
+          if (msg.id !== this.transcribeReqId) return;
           this.isTranscribing = false;
           this.handleWhisperTranscript(msg.text);
         } else if (msg.type === 'error') {
           if (msg.stage === 'init') {
             failInit(msg.message);
-          } else {
+          } else if (msg.id === undefined || msg.id === this.transcribeReqId) {
             this.isTranscribing = false;
           }
         }
       };
 
       worker.onerror = (err) => {
+        if (this.whisperWorker !== worker) return;
         failInit(err?.message || 'Worker failed');
       };
 
@@ -932,7 +959,9 @@ export class SpeechEngine {
 
   handleMicFrame(rms, samples) {
     if (!this.isEnabled || this.isSpeaking || this.isTranscribing || !this.whisperReady) {
-      this.resetAudioBuffers();
+      if (this.isSpeakingVoice || this.speechBuffer.length || this.preSpeechRingBuffer.length) {
+        this.resetAudioBuffers();
+      }
       return;
     }
 
@@ -981,7 +1010,7 @@ export class SpeechEngine {
   handleWhisperTranscript(transcript) {
     if (this.isSpeaking || !this.isEnabled) return;
     if (isWhisperHallucination(transcript)) return;
-    if (/\bis\s+spelled\b|\bspells\b/i.test(transcript)) return;
+    if (/\bis\s+spelled\b/i.test(transcript) || (/\bspells\b/i.test(transcript) && !/\bspell\s+spells\b/i.test(transcript))) return;
 
     const targetWord = extractTargetWord(transcript);
     if (targetWord) {

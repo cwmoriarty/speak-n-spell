@@ -1,5 +1,5 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Persistent Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v9';
+const STATIC_CACHE = 'speak-n-spell-static-v10';
 const MEDIA_CACHE = 'speak-n-spell-media-v1';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
@@ -129,15 +129,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // 1. HTML Navigation: Network-first with async offline fallback
+  // 1. HTML Navigation: Network-first with non-blocking cache update & offline fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         try {
           const response = await fetch(request);
           if (response.ok) {
-            const cache = await caches.open(STATIC_CACHE);
-            await cache.put('./index.html', response.clone());
+            const copy = response.clone();
+            event.waitUntil(
+              caches.open(STATIC_CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => {})
+            );
           }
           return response;
         } catch {
@@ -153,19 +155,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Same-origin app assets: Network-first with cache fallback (prevents HTML/JS version skew across deploys)
+  // 2. Same-origin app assets: Network-first with non-blocking cache write & search-ignoring fallback
   if (url.origin === self.location.origin) {
     event.respondWith(
       (async () => {
-        const cache = await caches.open(STATIC_CACHE);
         try {
           const res = await fetch(request);
           if (res && res.ok) {
-            await cache.put(request, res.clone());
+            const copy = res.clone();
+            event.waitUntil(
+              caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+            );
           }
           return res;
         } catch {
-          const cached = await cache.match(request);
+          const cache = await caches.open(STATIC_CACHE);
+          const cached =
+            (await cache.match(request)) ||
+            (await cache.match(request, { ignoreSearch: true }));
           return (
             cached ||
             new Response('', { status: 503, headers: { 'Content-Type': 'text/plain' } })
@@ -186,8 +193,10 @@ self.addEventListener('fetch', (event) => {
         try {
           const res = await fetch(request);
           if (res && res.ok) {
-            await cache.put(request, res.clone());
-            trimMediaCache(cache);
+            const copy = res.clone();
+            event.waitUntil(
+              cache.put(request, copy).then(() => trimMediaCache(cache)).catch(() => {})
+            );
           }
           return res;
         } catch {
