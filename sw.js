@@ -1,5 +1,5 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Persistent Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v11';
+const STATIC_CACHE = 'speak-n-spell-static-v12';
 const MEDIA_CACHE = 'speak-n-spell-media-v1';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
@@ -19,51 +19,11 @@ const STATIC_ASSETS = [
   './js/app.js',
   './js/mascot.js',
   './js/media.js',
+  './js/starter-icons.js',
   './js/speech-engine.js',
   './js/syllables.js',
   './js/vad-worklet.js',
   './js/whisper-worker.js'
-];
-
-// Synced directly with PICTURE_CATALOG & OFFLINE_STARTER_ICONS in js/media.js
-const PRECACHE_ICONS = [
-  'https://api.iconify.design/lucide/apple.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/banana.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/cherry.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/grape.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/citrus.svg?color=%231d1a16',
-  'https://api.iconify.design/tabler/melon.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/cat.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/dog.svg?color=%231d1a16',
-  'https://api.iconify.design/tabler/butterfly.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/bird.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/fish.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/turtle.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/rabbit.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/squirrel.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/sun.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/moon.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/star.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/rainbow.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/flower-2.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/tree-pine.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/cloud.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/rocket.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/house.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/car.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/bike.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/plane.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/pizza.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/cake.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/book-open.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/umbrella.svg?color=%231d1a16',
-  'https://api.iconify.design/tabler/lemon.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/carrot.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/cookie.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/ice-cream-cone.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/snail.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/heart.svg?color=%231d1a16',
-  'https://api.iconify.design/lucide/crown.svg?color=%231d1a16'
 ];
 
 async function trimMediaCache(cache) {
@@ -76,25 +36,6 @@ async function trimMediaCache(cache) {
     }
   } catch {
     // Ignore transient Cache Storage eviction errors
-  }
-}
-
-async function warmStarterIcons() {
-  try {
-    const mediaCache = await caches.open(MEDIA_CACHE);
-    const BATCH_SIZE = 6;
-    for (let i = 0; i < PRECACHE_ICONS.length; i += BATCH_SIZE) {
-      const slice = PRECACHE_ICONS.slice(i, i + BATCH_SIZE);
-      await Promise.allSettled(
-        slice.map(async (url) => {
-          if (await mediaCache.match(url)) return;
-          const res = await fetch(url, { mode: 'cors' });
-          if (res && res.ok) await mediaCache.put(url, res);
-        })
-      );
-    }
-  } catch {
-    // Offline or blocked; icons will cache lazily on demand
   }
 }
 
@@ -113,7 +54,6 @@ self.addEventListener('activate', (event) => {
         keys.map((key) => (!ACTIVE_CACHES.has(key) ? caches.delete(key) : Promise.resolve()))
       );
       await self.clients.claim();
-      await warmStarterIcons();
     })()
   );
 });

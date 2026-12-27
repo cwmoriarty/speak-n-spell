@@ -31,6 +31,7 @@ import {
   formatSpokenLetter
 } from '../js/speech-engine.js';
 import { renderMascotSvg } from '../js/mascot.js';
+import { BUNDLED_ICON_KEYS, getBundledIconUri } from '../js/starter-icons.js';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -212,11 +213,11 @@ test('pickRelevantOutlineIcon rejects unrelated substring matches and UI clutter
     'https://api.iconify.design/lucide/ice-cream.svg?color=%231d1a16');
 });
 
-test('peekCachedMedia instantaneously resolves offline starter words and their plurals', () => {
+test('peekCachedMedia instantaneously resolves self-hosted local starter SVGs and their plurals', () => {
   const apple = peekCachedMedia('apples');
-  assert.ok(apple && apple.iconUrl.includes('lucide/apple.svg'));
+  assert.ok(apple && apple.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
   const butterfly = peekCachedMedia('butterflies');
-  assert.ok(butterfly && butterfly.iconUrl.includes('tabler/butterfly.svg'));
+  assert.ok(butterfly && butterfly.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
   assert.equal(peekCachedMedia('xylophone'), null);
 });
 
@@ -284,21 +285,27 @@ test('PHONICS_SOUNDS covers all 26 letters and 10 digits', () => {
   }
 });
 
-// 6. Offline precache synchronization (sw.js vs PICTURE_CATALOG) & expanded OFFLINE_STARTER_ICONS
-test('sw.js precaches all static modules and catalog items; starter icons are verified Iconify URLs', () => {
+// 6. Self-hosted local SVG bundle & SW v12 zero-CDN-burst precache
+test('sw.js precaches all static modules including starter-icons.js with zero Iconify activation burst', () => {
   const swSource = readFileSync(resolve(rootDir, 'sw.js'), 'utf8');
-  for (const mod of ['styles.css', 'js/app.js', 'js/mascot.js', 'js/media.js', 'js/speech-engine.js', 'js/syllables.js', 'js/vad-worklet.js', 'js/whisper-worker.js']) {
+  for (const mod of ['styles.css', 'js/app.js', 'js/mascot.js', 'js/media.js', 'js/starter-icons.js', 'js/speech-engine.js', 'js/syllables.js', 'js/vad-worklet.js', 'js/whisper-worker.js']) {
     assert.ok(swSource.includes(mod), `sw.js missing static asset: ${mod}`);
+  }
+  assert.ok(!swSource.includes('warmStarterIcons'), 'sw.js must not burst-fetch Iconify on activation');
+  assert.ok(BUNDLED_ICON_KEYS.length >= 90, `Expected >= 90 bundled SVGs, got ${BUNDLED_ICON_KEYS.length}`);
+  for (const key of BUNDLED_ICON_KEYS) {
+    const uri = getBundledIconUri(key);
+    assert.ok(uri && uri.startsWith('data:image/svg+xml;charset=utf-8,'), `Invalid bundled SVG URI for ${key}`);
   }
   for (const group of PICTURE_CATALOG) {
     for (const item of group.items) {
-      assert.ok(swSource.includes(item.url), `sw.js missing catalog icon: ${item.url}`);
+      assert.ok(item.url.startsWith('data:image/svg+xml;charset=utf-8,'), `Catalog item ${item.word} must be self-hosted`);
     }
   }
   const starterEntries = Object.entries(OFFLINE_STARTER_ICONS);
   assert.ok(starterEntries.length >= 90, `Expected >= 90 offline starter icon mappings, got ${starterEntries.length}`);
   for (const [word, url] of starterEntries) {
-    assert.ok(url.startsWith('https://api.iconify.design/') && url.includes('.svg?color=%231d1a16'), `Invalid starter icon URL for ${word}: ${url}`);
+    assert.ok(url.startsWith('data:image/svg+xml;charset=utf-8,'), `Starter icon ${word} must be self-hosted`);
   }
 });
 
@@ -469,12 +476,15 @@ test('HTML, CSS, JS, and SW uphold zero-external-tracking, milkweed palette, vin
   assert.ok(html.includes('id="settingsBtn"') && html.includes('id="settingsDialog"'), 'All config must sit behind gear settings dialog');
   assert.ok(html.includes('id="spellingListInput"') && html.includes('id="listNav"'), 'Weekly spelling list controls must exist');
   assert.ok(html.includes('id="copyListLinkBtn"') && html.includes('id="printListBtn"'), 'Shareable list link & weekly list print controls must exist');
+  assert.ok(html.includes('id="linksGroup"'), 'Kid-lock external links control must exist in Settings');
+  assert.ok(html.includes('property="og:title"') && html.includes('property="og:image"'), 'index.html must include OpenGraph metadata for shared list links');
+  assert.ok(manifest.includes('"#f4efe4"'), 'manifest.json background_color must match vintage cardstock #f4efe4');
   assert.ok(html.includes('class="settings-details"'), 'Settings must include Privacy & credits disclosure');
   assert.ok(html.includes('closedby="any"'), 'Modal dialogs must declare closedby="any"');
   assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
   assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
   assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
-  assert.ok(swJs.includes('speak-n-spell-static-v11'), 'sw.js must bump static cache version to v11');
+  assert.ok(swJs.includes('speak-n-spell-static-v12'), 'sw.js must bump static cache version to v12');
   assert.ok(swJs.includes('speak-n-spell-media-v1'), 'sw.js must decouple persistent media cache from static cache');
   assert.ok(swJs.includes('ignoreSearch: true'), 'sw.js offline fallback should ignore search params');
   assert.ok(!swJs.includes('await cache.put('), 'sw.js must use non-blocking event.waitUntil for cache writes');
@@ -557,8 +567,11 @@ await (async () => {
       value: { onLine: false }
     });
     const offlineMedia = await resolveWordMedia('apple');
-    assert.ok(offlineMedia.iconUrl && offlineMedia.iconUrl.includes('lucide/apple.svg'));
+    assert.ok(offlineMedia.iconUrl && offlineMedia.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
     assert.equal(offlineMedia.serviceName, 'Wikipedia');
+    const kidLocked = await resolveWordMedia('butterfly', undefined, { skipReference: true });
+    assert.ok(kidLocked.iconUrl && kidLocked.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+    assert.equal(kidLocked.referenceUrl, '');
     assert.equal(peekCachedMedia('xylophone-offline-test'), null);
     const offlineUnknown = await resolveWordMedia('xylophone-offline-test');
     assert.equal(offlineUnknown.serviceName, 'Wikipedia');

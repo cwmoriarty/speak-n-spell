@@ -1,7 +1,11 @@
 // Deduplicated, cached, relevance-scored line-art illustration & reference lookup
 
+import { getBundledIconUri } from './starter-icons.js';
+
 const INK_COLOR_PARAM = '%231d1a16';
-const iconUrl = (prefix, name) => `https://api.iconify.design/${prefix}/${name}.svg?color=${INK_COLOR_PARAM}`;
+const iconUrl = (prefix, name) =>
+  getBundledIconUri(`${prefix}/${name}`) ||
+  `https://api.iconify.design/${prefix}/${name}.svg?color=${INK_COLOR_PARAM}`;
 
 // Curated kid-friendly line-art picture shelf (synced with sw.js offline precache)
 export const PICTURE_CATALOG = Object.freeze([
@@ -187,9 +191,10 @@ function hydratePersistentCache() {
     for (const [k, v] of entries) {
       if (typeof k !== 'string' || !v || typeof v !== 'object') continue;
       if (v.ts && now - v.ts > MEDIA_CACHE_TTL_MS) continue;
-      const iconUrlSafe = v.iconUrl && isSafeHttpsUrl(v.iconUrl) ? v.iconUrl : null;
+      const starterIcon = OFFLINE_STARTER_ICONS[k] || OFFLINE_STARTER_ICONS[singularizeWord(k)] || null;
+      const iconUrlSafe = starterIcon || (v.iconUrl && isSafeHttpsUrl(v.iconUrl) ? v.iconUrl : null);
       const refUrlSafe = v.referenceUrl && isSafeHttpsUrl(v.referenceUrl) ? v.referenceUrl : '';
-      if (!refUrlSafe) continue;
+      if (!refUrlSafe && !iconUrlSafe) continue;
       mediaCache.set(k, {
         iconUrl: iconUrlSafe,
         isLineArt: Boolean(iconUrlSafe),
@@ -207,7 +212,18 @@ function schedulePersistCache() {
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     try {
-      const serialized = Array.from(mediaCache.entries()).slice(-MAX_CACHE_ENTRIES);
+      // Omit inline bundled data: URIs from localStorage (resolved in 0.1us from starter-icons.js)
+      const serialized = Array.from(mediaCache.entries())
+        .slice(-MAX_CACHE_ENTRIES)
+        .map(([k, v]) => [
+          k,
+          {
+            iconUrl: v.iconUrl && isSafeHttpsUrl(v.iconUrl) ? v.iconUrl : null,
+            referenceUrl: v.referenceUrl || '',
+            serviceName: v.serviceName || '',
+            ts: v.ts
+          }
+        ]);
       window.localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(serialized));
     } catch {}
   }, 400);
@@ -323,7 +339,7 @@ export function pickRelevantOutlineIcon(icons, queryWord) {
   }
 
   if (!bestIcon) return null;
-  return iconUrl(bestIcon.prefix, bestIcon.iconName);
+  return `https://api.iconify.design/${bestIcon.prefix}/${bestIcon.iconName}.svg?color=${INK_COLOR_PARAM}`;
 }
 
 export function peekCachedMedia(word) {
@@ -439,7 +455,7 @@ hydratePersistentCache();
  * Resolves drawable line-art SVG illustration and verified reference link in parallel.
  * Strictly serves line-art icons (never unmoderated Wikipedia photographs) for kid safety & drawing clarity.
  */
-export async function resolveWordMedia(word, signal) {
+export async function resolveWordMedia(word, signal, { skipReference = false } = {}) {
   if (!word) {
     return { iconUrl: null, isLineArt: false, referenceUrl: '', serviceName: '' };
   }
@@ -450,27 +466,30 @@ export async function resolveWordMedia(word, signal) {
     return mediaCache.get(cacheKey);
   }
 
+  const singular = singularizeWord(cacheKey);
+  const starterUrl = OFFLINE_STARTER_ICONS[cacheKey] || OFFLINE_STARTER_ICONS[singular] || null;
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (isOffline) {
-    const singular = singularizeWord(cacheKey);
-    const starterUrl = OFFLINE_STARTER_ICONS[cacheKey] || OFFLINE_STARTER_ICONS[singular] || null;
+
+  if (isOffline || (skipReference && starterUrl)) {
     const wikiSlug = encodeURIComponent(cleanWord.replace(/\s+/g, '_'));
     return {
       iconUrl: starterUrl,
       isLineArt: Boolean(starterUrl),
-      referenceUrl: `https://en.wikipedia.org/wiki/${wikiSlug}`,
-      serviceName: 'Wikipedia'
+      referenceUrl: skipReference ? '' : `https://en.wikipedia.org/wiki/${wikiSlug}`,
+      serviceName: skipReference ? '' : 'Wikipedia'
     };
   }
 
-  if (!signal && inFlightMedia.has(cacheKey)) {
+  if (!signal && !skipReference && inFlightMedia.has(cacheKey)) {
     return inFlightMedia.get(cacheKey);
   }
 
   const lookupPromise = (async () => {
     const [iconResult, wikiResult] = await Promise.all([
       fetchLineArtIcon(cleanWord, signal),
-      fetchWikipediaSummary(cleanWord, signal)
+      skipReference
+        ? Promise.resolve({ referenceUrl: '', serviceName: '' })
+        : fetchWikipediaSummary(cleanWord, signal)
     ]);
 
     if (signal?.aborted) {
@@ -485,19 +504,19 @@ export async function resolveWordMedia(word, signal) {
       serviceName: wikiResult.serviceName
     };
 
-    // Only persist to cache if still online (avoid caching transient offline failures as dict.org)
-    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    // Only persist full online resolutions to cache (never poison cache with skipped refs or offline errors)
+    if (!skipReference && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
       rememberCache(cacheKey, resolved);
     }
     return resolved;
   })();
 
-  if (!signal) {
+  if (!signal && !skipReference) {
     inFlightMedia.set(cacheKey, lookupPromise);
   }
   try {
     return await lookupPromise;
   } finally {
-    if (!signal) inFlightMedia.delete(cacheKey);
+    if (!signal && !skipReference) inFlightMedia.delete(cacheKey);
   }
 }

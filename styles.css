@@ -462,6 +462,11 @@ body.practice-hidden .recent-chip.active {
   visibility: hidden;
 }
 
+body.links-locked #metaSep,
+body.links-locked #lookupLink {
+  display: none;
+}
+
 .letter-space {
   display: inline-block;
   white-space: pre;
@@ -1835,13 +1840,28 @@ dialog::backdrop {
 
   .print-list-item {
     display: grid;
-    grid-template-columns: 28px minmax(150px, 34%) 1fr;
+    grid-template-columns: 24px 36px minmax(130px, 30%) 1fr;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     padding-bottom: 10px;
     border-bottom: 1px solid #ddd;
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .print-list-thumb-slot {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .print-list-thumb {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+    filter: none !important;
   }
 
   .print-list-num {

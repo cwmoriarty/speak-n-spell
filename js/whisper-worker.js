@@ -1,7 +1,10 @@
 // Off-main-thread Whisper ASR Web Worker (keeps UI 60fps during download & transcription)
 let whisperPipeline = null;
+let isInitializing = false;
 
 async function initModel() {
+  if (whisperPipeline || isInitializing) return;
+  isInitializing = true;
   try {
     self.postMessage({ type: 'status', pct: 0, text: 'Connecting to speech model...' });
 
@@ -26,24 +29,28 @@ async function initModel() {
             fileProgress[item.file] = item.loaded;
             const totalLoaded = Object.values(fileProgress).reduce((acc, bytes) => acc + bytes, 0);
             const calcPct = Math.min(98, Math.round((totalLoaded / ESTIMATED_TOTAL_BYTES) * 100));
-            smoothedPct = Math.max(smoothedPct, calcPct);
-            self.postMessage({
-              type: 'status',
-              pct: smoothedPct,
-              text: `Downloading speech engine (${smoothedPct}%)...`
-            });
+            if (calcPct > smoothedPct) {
+              smoothedPct = calcPct;
+              self.postMessage({
+                type: 'status',
+                pct: smoothedPct,
+                text: `Downloading speech engine (${smoothedPct}%)...`
+              });
+            }
           }
         } else if (item.status === 'done') {
           if (item.file && item.total) {
             fileProgress[item.file] = item.total;
           }
         } else if (item.status === 'ready') {
-          smoothedPct = Math.max(smoothedPct, 99);
-          self.postMessage({
-            type: 'status',
-            pct: smoothedPct,
-            text: 'Initializing speech engine...'
-          });
+          if (smoothedPct < 99) {
+            smoothedPct = 99;
+            self.postMessage({
+              type: 'status',
+              pct: smoothedPct,
+              text: 'Initializing speech engine...'
+            });
+          }
         }
       }
     });
@@ -51,6 +58,8 @@ async function initModel() {
     self.postMessage({ type: 'ready' });
   } catch (err) {
     self.postMessage({ type: 'error', stage: 'init', message: err?.message || String(err) });
+  } finally {
+    isInitializing = false;
   }
 }
 

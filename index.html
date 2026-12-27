@@ -14,6 +14,12 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: https://api.iconify.design; connect-src 'self' https://api.iconify.design https://en.wikipedia.org https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Speak N Spell</title>
   <meta name="description" content="Voice-controlled spelling desk and printable coloring cards for kids.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Speak N Spell">
+  <meta property="og:description" content="Voice-controlled spelling desk, weekly spelling lists, and printable coloring and handwriting sheets for kids.">
+  <meta property="og:url" content="https://speak-n-spell.app/">
+  <meta property="og:image" content="https://speak-n-spell.app/icon-512.png">
+  <meta name="twitter:card" content="summary">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -137,7 +143,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <div class="libleft">
     <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/2abaabb0cdf3a61c911fad1867a7d7a32e854c26" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-26 23:46 EST</span></a>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/6bfcec8fc34c775c72f8a2e39b16cfb108d6424d" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-26 17:10 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -208,6 +214,14 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
             <button type="button" class="seg-btn" role="radio" data-theme-choice="light" aria-checked="true">Light</button>
             <button type="button" class="seg-btn" role="radio" data-theme-choice="dark" aria-checked="false">Dark</button>
             <button type="button" class="seg-btn" role="radio" data-theme-choice="system" aria-checked="false">System</button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <span class="settings-label" id="linksGroupLabel">External links</span>
+          <div id="linksGroup" class="seg-group" role="radiogroup" aria-labelledby="linksGroupLabel">
+            <button type="button" class="seg-btn" role="radio" data-links="true" aria-checked="true">On</button>
+            <button type="button" class="seg-btn" role="radio" data-links="false" aria-checked="false">Off</button>
           </div>
         </div>
 

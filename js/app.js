@@ -53,6 +53,7 @@ const speedGroup = document.getElementById('speedGroup');
 const phonicsGroup = document.getElementById('phonicsGroup');
 const voiceSelect = document.getElementById('voiceSelect');
 const themeGroup = document.getElementById('themeGroup');
+const linksGroup = document.getElementById('linksGroup');
 const practiceToggleBtn = document.getElementById('practiceToggleBtn');
 const practiceStateBadge = document.getElementById('practiceStateBadge');
 const printSheetBtn = document.getElementById('printSheetBtn');
@@ -96,6 +97,7 @@ let currentIconUrl = null;
 let currentSpeedIndex = 1; // Normal (0.92)
 let isPhonicsMode = false;
 let isPracticeHidden = false;
+let externalLinksEnabled = true;
 let themePreference = 'light';
 let preferredVoiceURI = '';
 let activePictureCategory = PICTURE_CATALOG[0]?.category || 'Fruit';
@@ -452,15 +454,20 @@ function updateSyllablesUI(word) {
 }
 
 function updateReferenceUI(url, serviceName, word) {
-  currentDestinationUrl = isSafeHttpsUrl(url) ? url : '';
-  const tooltip = currentDestinationUrl && word && serviceName ? `Open "${word}" on ${serviceName}` : '';
+  currentDestinationUrl = externalLinksEnabled && isSafeHttpsUrl(url) ? url : '';
+  const tooltip = currentDestinationUrl && word && serviceName
+    ? `Open "${word}" on ${serviceName}`
+    : word
+      ? `Hear "${word}" again`
+      : '';
 
   if (pictureContainer) {
+    pictureContainer.setAttribute('role', externalLinksEnabled ? 'link' : 'button');
     pictureContainer.title = tooltip;
     pictureContainer.setAttribute('aria-label', tooltip);
   }
   if (lookupLink && lookupLabel) {
-    if (currentDestinationUrl) {
+    if (externalLinksEnabled && currentDestinationUrl) {
       lookupLink.href = currentDestinationUrl;
       lookupLabel.textContent = serviceName || 'Lookup';
       lookupLink.title = tooltip;
@@ -470,7 +477,7 @@ function updateReferenceUI(url, serviceName, word) {
     }
   }
   if (metaSep) {
-    metaSep.hidden = !(syllablesEl?.textContent && currentDestinationUrl);
+    metaSep.hidden = !(externalLinksEnabled && syllablesEl?.textContent && currentDestinationUrl);
   }
 }
 
@@ -600,6 +607,17 @@ function printWeeklyListWorksheet() {
     num.className = 'print-list-num';
     num.textContent = `${i + 1}.`;
 
+    const thumbSlot = document.createElement('div');
+    thumbSlot.className = 'print-list-thumb-slot';
+    const media = peekCachedMedia(word);
+    if (media?.iconUrl) {
+      const thumb = document.createElement('img');
+      thumb.className = 'print-list-thumb';
+      thumb.src = media.iconUrl;
+      thumb.alt = '';
+      thumbSlot.appendChild(thumb);
+    }
+
     const col = document.createElement('div');
     col.className = 'print-list-word-col';
 
@@ -622,6 +640,7 @@ function printWeeklyListWorksheet() {
     guide.appendChild(trace);
 
     row.appendChild(num);
+    row.appendChild(thumbSlot);
     row.appendChild(col);
     row.appendChild(guide);
     frag.appendChild(row);
@@ -962,6 +981,19 @@ function updateEngineStatusUI() {
   engineStatusText.textContent = `${mode}${net}`;
 }
 
+function setExternalLinksEnabled(enabled) {
+  externalLinksEnabled = Boolean(enabled);
+  document.body.classList.toggle('links-locked', !externalLinksEnabled);
+  try {
+    localStorage.setItem('speak_external_links', String(externalLinksEnabled));
+  } catch {}
+  syncRadioGroup(linksGroup, (btn) => (btn.dataset.links === 'true') === externalLinksEnabled);
+  const fallbackRefUrl = currentWord && currentWord.toUpperCase() !== 'NO'
+    ? `https://en.wikipedia.org/wiki/${encodeURIComponent(currentWord.trim().replace(/\s+/g, '_'))}`
+    : '';
+  updateReferenceUI(currentDestinationUrl || fallbackRefUrl, lookupLabel?.textContent || 'Wikipedia', currentWord);
+}
+
 function initPreferences() {
   try {
     const savedSpeed = localStorage.getItem('speak_speed');
@@ -970,11 +1002,14 @@ function initPreferences() {
       if (idx !== -1) currentSpeedIndex = idx;
     }
     isPhonicsMode = localStorage.getItem('speak_phonics') === 'true';
+    externalLinksEnabled = localStorage.getItem('speak_external_links') !== 'false';
     preferredVoiceURI = localStorage.getItem('speak_voice_uri') || '';
     themePreference = localStorage.getItem('speak_theme') || 'light';
   } catch {}
   speechEngine.setPreferredVoice(preferredVoiceURI);
   applyTheme(themePreference);
+  document.body.classList.toggle('links-locked', !externalLinksEnabled);
+  syncRadioGroup(linksGroup, (btn) => (btn.dataset.links === 'true') === externalLinksEnabled);
   updateSpeedUI();
   updatePhonicsUI();
   populateVoiceSelect(speechEngine.getAvailableEnglishVoices());
@@ -1215,7 +1250,7 @@ async function handleWordSelected(
 
     scheduleResize();
 
-    resolveWordMedia(word, signal).then((media) => {
+    resolveWordMedia(word, signal, { skipReference: !externalLinksEnabled }).then((media) => {
       if (!media || myMatchSeq !== spellingMatchSeq) return;
       updateReferenceUI(media.referenceUrl, media.serviceName, word);
       const finalIcon = presetIconUrl || media.iconUrl;
@@ -1323,9 +1358,13 @@ function checkFullscreenSupport() {
 
 // --- Speech Engine Wiring ---
 const speechEngine = new SpeechEngine({
-  onListeningState: () => {
+  onListeningState: (state) => {
     infoEl.textContent = '';
-    setMascotState('listening');
+    if (state === 'waiting-gesture') {
+      setMascotState('listening', 'Tap anywhere to start microphone');
+    } else {
+      setMascotState('listening');
+    }
   },
   onAudioLevel: (level) => updateVoiceMeter(level),
   onHighlightLetter: (idx) => highlightLetterAtIndex(idx),
@@ -1388,6 +1427,7 @@ wireRadioGroup(themeGroup, (btn) => {
     localStorage.setItem('speak_theme', themePreference);
   } catch {}
 });
+wireRadioGroup(linksGroup, (btn) => setExternalLinksEnabled(btn.dataset.links === 'true'));
 
 voiceSelect?.addEventListener('change', () => {
   preferredVoiceURI = voiceSelect.value || '';
@@ -1443,15 +1483,23 @@ syllablesEl?.addEventListener('keydown', (e) => {
 });
 
 pictureContainer?.addEventListener('click', () => {
+  if (!externalLinksEnabled) {
+    handleRepeat();
+    return;
+  }
   if (isSafeHttpsUrl(currentDestinationUrl)) {
     window.open(currentDestinationUrl, '_blank', 'noopener,noreferrer');
   }
 });
 pictureContainer?.addEventListener('keydown', (e) => {
-  if ((e.key === 'Enter' || e.key === ' ') && isSafeHttpsUrl(currentDestinationUrl)) {
+  if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     e.stopPropagation();
-    window.open(currentDestinationUrl, '_blank', 'noopener,noreferrer');
+    if (!externalLinksEnabled) {
+      handleRepeat();
+    } else if (isSafeHttpsUrl(currentDestinationUrl)) {
+      window.open(currentDestinationUrl, '_blank', 'noopener,noreferrer');
+    }
   }
 });
 
@@ -1588,7 +1636,7 @@ if (hasSharedList && spellingList.length > 0) {
     setDisplayMode(false, null, { word: currentWord });
     updateReferenceUI(fallbackRefUrl, 'Wikipedia', currentWord);
     const seq = spellingMatchSeq;
-    resolveWordMedia(currentWord).then((media) => {
+    resolveWordMedia(currentWord, undefined, { skipReference: !externalLinksEnabled }).then((media) => {
       if (!media || seq !== spellingMatchSeq) return;
       updateReferenceUI(media.referenceUrl, media.serviceName, currentWord);
       setDisplayMode(Boolean(media.iconUrl), media.iconUrl, { word: currentWord, isLineArt: true });

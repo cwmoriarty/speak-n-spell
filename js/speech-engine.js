@@ -247,7 +247,7 @@ export class SpeechEngine {
         this.earconCtx = new (window.AudioContext || window.webkitAudioContext)();
       }
       if (this.earconCtx.state === 'suspended') {
-        this.earconCtx.resume();
+        this.earconCtx.resume().catch(() => {});
       }
       const ctx = this.earconCtx;
       const playTone = (freq, startOffset, duration, peakGain = 0.10) => {
@@ -261,6 +261,12 @@ export class SpeechEngine {
         gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
         osc.connect(gain);
         gain.connect(ctx.destination);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            gain.disconnect();
+          } catch {}
+        };
         osc.start(now);
         osc.stop(now + duration + 0.03);
       };
@@ -938,12 +944,16 @@ export class SpeechEngine {
           ]);
           if (this.micAudioCtx.state === 'suspended' && typeof window !== 'undefined') {
             const unlockOnce = () => {
+              window.removeEventListener('pointerdown', unlockOnce);
+              window.removeEventListener('keydown', unlockOnce);
               if (this.isEnabled && this.micAudioCtx?.state === 'suspended') {
-                this.micAudioCtx.resume().catch(() => {});
+                this.micAudioCtx.resume().then(() => {
+                  if (this.isEnabled) this.cb.onListeningState?.('listening');
+                }).catch(() => {});
               }
             };
-            window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
-            window.addEventListener('keydown', unlockOnce, { once: true });
+            window.addEventListener('pointerdown', unlockOnce, { passive: true });
+            window.addEventListener('keydown', unlockOnce);
           }
         }
 
@@ -993,7 +1003,7 @@ export class SpeechEngine {
         }
 
         if (this.isEnabled) {
-          this.cb.onListeningState?.('listening');
+          this.cb.onListeningState?.(this.micAudioCtx.state === 'suspended' ? 'waiting-gesture' : 'listening');
         } else if (this.micAudioCtx.state === 'running') {
           this.micAudioCtx.suspend().catch(() => {});
         }
