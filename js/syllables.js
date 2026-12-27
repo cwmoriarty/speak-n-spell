@@ -421,13 +421,100 @@ export function parseSpellingList(raw, maxItems = 30) {
   return list;
 }
 
+const PHONICS_GRAPHEMES = Object.freeze({
+  tch: 'chuh',
+  igh: 'eye',
+  ch: 'chuh',
+  sh: 'shhh',
+  th: 'thhh',
+  ph: 'fff',
+  wh: 'wuh',
+  ck: 'kuh',
+  ng: 'ng',
+  qu: 'kwuh',
+  ee: 'ee',
+  oo: 'oo',
+  ai: 'ay',
+  ay: 'ay',
+  ea: 'ee',
+  oa: 'oh',
+  ou: 'ow',
+  ow: 'ow',
+  oi: 'oy',
+  oy: 'oy',
+  ar: 'ar',
+  er: 'er',
+  ir: 'er',
+  or: 'or',
+  ur: 'er'
+});
+
+const DOUBLE_CONSONANTS = new Set(['b', 'd', 'f', 'g', 'l', 'm', 'n', 'p', 'r', 's', 't', 'z']);
+
+/**
+ * Splits a word or phrase into grapheme-level phonics units (digraphs, vowel teams,
+ * r-controlled vowels, double consonants, and single letters) with exact alphanumeric char indices.
+ */
+export function tokenizePhonics(phrase) {
+  if (!phrase) return [];
+  const trimmed = String(phrase).trim();
+  const chars = [];
+  let charIdx = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (/[A-Za-z0-9]/.test(ch)) {
+      const next = trimmed[i + 1] || '';
+      chars.push({ ch, lower: ch.toLowerCase(), idx: charIdx++, endWord: next === ' ' || next === '-' });
+    }
+  }
+
+  const units = [];
+  let i = 0;
+  while (i < chars.length) {
+    const c0 = chars[i];
+    const c1 = !c0.endWord ? chars[i + 1] : null;
+    const c2 = c1 && !c1.endWord ? chars[i + 2] : null;
+
+    if (c1 && c2) {
+      const tri = c0.lower + c1.lower + c2.lower;
+      if (PHONICS_GRAPHEMES[tri]) {
+        units.push({ grapheme: tri, sound: PHONICS_GRAPHEMES[tri], charIndices: [c0.idx, c1.idx, c2.idx], isEndOfSubword: c2.endWord });
+        i += 3;
+        continue;
+      }
+    }
+
+    if (c1) {
+      const di = c0.lower + c1.lower;
+      if (PHONICS_GRAPHEMES[di]) {
+        units.push({ grapheme: di, sound: PHONICS_GRAPHEMES[di], charIndices: [c0.idx, c1.idx], isEndOfSubword: c1.endWord });
+        i += 2;
+        continue;
+      }
+      if (c0.lower === c1.lower && DOUBLE_CONSONANTS.has(c0.lower)) {
+        units.push({ grapheme: di, sound: PHONICS_SOUNDS[c0.lower] || c0.lower, charIndices: [c0.idx, c1.idx], isEndOfSubword: c1.endWord });
+        i += 2;
+        continue;
+      }
+    }
+
+    units.push({
+      grapheme: c0.lower,
+      sound: PHONICS_SOUNDS[c0.lower] || c0.lower,
+      charIndices: [c0.idx],
+      isEndOfSubword: c0.endWord
+    });
+    i += 1;
+  }
+
+  return units;
+}
+
 export function getPhonicsGuide(word) {
   if (!word) return '';
-  const sounds = [];
-  for (const ch of String(word).toLowerCase()) {
-    if (PHONICS_SOUNDS[ch]) sounds.push(PHONICS_SOUNDS[ch]);
-  }
-  return sounds.join(' · ');
+  return tokenizePhonics(word)
+    .map((u) => u.sound)
+    .join(' · ');
 }
 
 export const LOCAL_PROFANITY = new Set([

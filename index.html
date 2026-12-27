@@ -11,7 +11,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: https://api.iconify.design; connect-src 'self' https://api.iconify.design https://en.wikipedia.org https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: https://api.iconify.design; connect-src 'self' https://api.iconify.design https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Speak N Spell</title>
   <meta name="description" content="Voice-controlled spelling desk and printable coloring cards for kids.">
   <meta property="og:type" content="website">
@@ -34,7 +34,6 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <div class="app-shell">
-    <!-- Quiet Top Bar: Pictures on left, Repeat + Gear Settings on right -->
     <header class="top-bar">
       <div class="top-left-controls">
         <button id="picturesBtn" type="button" class="control-btn" aria-label="Pictures and coloring pages" title="Pictures and coloring pages (B)">
@@ -88,33 +87,22 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
       </div>
     </header>
 
-    <!-- Primary Word & Drawing Stage -->
     <main class="main-stage">
       <section id="displayArea" class="no-split">
-        <div id="wordContainer">
+        <div id="wordContainer" style="--chars: 9;">
           <div id="resultUpper" class="word-line">WONDERFUL</div>
           <div id="resultLower" class="word-line">wonderful</div>
           <div class="word-meta">
             <span id="syllablesDisplay" role="button" tabindex="0" title="Click to hear word slowly">won · der · ful</span>
-            <span id="metaSep" class="meta-sep" aria-hidden="true">·</span>
-            <a id="lookupLink" href="https://en.wikipedia.org/wiki/Wonderful" target="_blank" rel="noopener noreferrer">
-              <span id="lookupLabel">Wikipedia</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                <polyline points="15 3 21 3 21 9"/>
-                <line x1="10" y1="14" x2="21" y2="3"/>
-              </svg>
-            </a>
           </div>
         </div>
 
-        <div id="pictureContainer" role="link" tabindex="0">
+        <div id="pictureContainer" role="button" tabindex="0">
           <img id="wordImage" alt="" hidden>
-          <span id="pictureCaption" class="picture-caption">Draw &amp; color</span>
+          <span class="picture-caption">Draw &amp; color</span>
         </div>
       </section>
 
-      <!-- Voice Companion (centers initially, docks into bottom-left once spelling begins) -->
       <section id="voiceCompanion" class="voice-companion" aria-label="Voice control">
         <div class="brand-row">
           <button id="speechToggle" type="button" aria-label="Speech mode on" aria-pressed="true" title="Speech mode on — click or press M to mute"></button>
@@ -130,7 +118,6 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
       </section>
     </main>
 
-    <!-- Footer Status & Recent Words Tray -->
     <footer class="bottom-bar">
       <div id="bottomLeft" class="bottom-left">
         <div id="info" role="status" aria-live="polite"></div>
@@ -143,7 +130,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <div class="libleft">
     <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/6bfcec8fc34c775c72f8a2e39b16cfb108d6424d" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-26 17:10 EST</span></a>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/5492798b6b9d5b165dff4f211650222735605c77" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-27 00:08 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -151,8 +138,8 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
     <div class="dialog-panel">
       <header class="dialog-header">
         <div>
-          <h1 id="pictureDialogTitle" class="dialog-title">Pictures and coloring pages</h1>
-          <p class="dialog-subtitle">Choose a picture to spell it, or print a coloring sheet</p>
+          <h1 id="pictureDialogTitle" class="dialog-title">Pictures</h1>
+          <p class="dialog-subtitle">Pick a picture to spell or print</p>
         </div>
         <button id="closePicturesBtn" type="button" class="dialog-close" aria-label="Close pictures" title="Close (Esc)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -167,14 +154,11 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
     </div>
   </dialog>
 
-  <!-- Gear Settings Dialog (All Configuration Consolidated Here) -->
+  <!-- Gear Settings Dialog -->
   <dialog id="settingsDialog" class="modal-dialog settings-dialog" closedby="any" aria-labelledby="settingsDialogTitle">
     <div class="dialog-panel">
       <header class="dialog-header">
-        <div>
-          <h1 id="settingsDialogTitle" class="dialog-title">Settings</h1>
-          <p class="dialog-subtitle">Voice, speed, study mode, and printing</p>
-        </div>
+        <h1 id="settingsDialogTitle" class="dialog-title">Settings</h1>
         <button id="closeSettingsBtn" type="button" class="dialog-close" aria-label="Close settings" title="Close (Esc)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"/>
@@ -185,7 +169,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
       <div class="settings-body">
         <div class="settings-row">
-          <span class="settings-label" id="speedGroupLabel">Spelling speed</span>
+          <span class="settings-label" id="speedGroupLabel">Speed</span>
           <div id="speedGroup" class="seg-group" role="radiogroup" aria-labelledby="speedGroupLabel">
             <button type="button" class="seg-btn" role="radio" data-speed="slow" aria-checked="false">Slow</button>
             <button type="button" class="seg-btn" role="radio" data-speed="normal" aria-checked="true">Normal</button>
@@ -194,7 +178,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
         </div>
 
         <div class="settings-row">
-          <span class="settings-label" id="phonicsGroupLabel">Spelling sound</span>
+          <span class="settings-label" id="phonicsGroupLabel">Sound</span>
           <div id="phonicsGroup" class="seg-group" role="radiogroup" aria-labelledby="phonicsGroupLabel">
             <button type="button" class="seg-btn" role="radio" data-phonics="false" aria-checked="true">Letters</button>
             <button type="button" class="seg-btn" role="radio" data-phonics="true" aria-checked="false">Phonics</button>
@@ -202,14 +186,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
         </div>
 
         <div class="settings-row">
-          <label class="settings-label" for="voiceSelect">Voice</label>
-          <select id="voiceSelect" class="settings-select">
-            <option value="">Automatic (clear voice)</option>
-          </select>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-label" id="themeGroupLabel">Appearance</span>
+          <span class="settings-label" id="themeGroupLabel">Theme</span>
           <div id="themeGroup" class="seg-group" role="radiogroup" aria-labelledby="themeGroupLabel">
             <button type="button" class="seg-btn" role="radio" data-theme-choice="light" aria-checked="true">Light</button>
             <button type="button" class="seg-btn" role="radio" data-theme-choice="dark" aria-checked="false">Dark</button>
@@ -217,19 +194,11 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
           </div>
         </div>
 
-        <div class="settings-row">
-          <span class="settings-label" id="linksGroupLabel">External links</span>
-          <div id="linksGroup" class="seg-group" role="radiogroup" aria-labelledby="linksGroupLabel">
-            <button type="button" class="seg-btn" role="radio" data-links="true" aria-checked="true">On</button>
-            <button type="button" class="seg-btn" role="radio" data-links="false" aria-checked="false">Off</button>
-          </div>
-        </div>
-
         <div class="settings-divider" role="separator"></div>
 
         <div class="settings-list-section">
           <label class="settings-label" for="spellingListInput">Spelling list</label>
-          <textarea id="spellingListInput" class="settings-textarea" rows="3" placeholder="apple, banana, turtle&#10;One word per line or comma-separated"></textarea>
+          <textarea id="spellingListInput" class="settings-textarea" rows="3" placeholder="apple, banana, turtle"></textarea>
           <div class="settings-list-actions">
             <button id="startListBtn" type="button" class="settings-primary-btn">Start list</button>
             <button id="clearListBtn" type="button" class="settings-secondary-btn">Clear</button>
@@ -251,7 +220,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
                 <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
                 <line x1="2" x2="22" y1="2" y2="22"/>
               </svg>
-              <span>Practice mode (cover letters)</span>
+              <span>Practice mode</span>
             </span>
             <span id="practiceStateBadge" class="settings-state">Off</span>
           </button>
@@ -263,39 +232,14 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
                 <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
                 <rect width="12" height="8" x="6" y="14"/>
               </svg>
-              <span>Print coloring and tracing sheet</span>
+              <span>Print sheet</span>
             </span>
-          </button>
-
-          <button id="fullscreenToggleBtn" type="button" class="settings-action-btn">
-            <span class="settings-action-main">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="15 3 21 3 21 9"/>
-                <polyline points="9 21 3 21 3 15"/>
-                <line x1="21" y1="3" x2="14" y2="10"/>
-                <line x1="3" y1="21" x2="10" y2="14"/>
-              </svg>
-              <span id="fullscreenActionLabel">Full screen</span>
-            </span>
-            <span id="fullscreenStateBadge" class="settings-state">Off</span>
-          </button>
-
-          <button id="clearRecentBtn" type="button" class="settings-action-btn">
-            <span class="settings-action-main">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 6h18"/>
-                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
-              </svg>
-              <span>Clear recent words</span>
-            </span>
-            <span id="recentCountBadge" class="settings-state">0</span>
           </button>
         </div>
 
         <details class="settings-details">
           <summary>Privacy &amp; credits</summary>
-          <p>No accounts, ads, cookies, or tracking. Word filtering runs on your device. Saved settings and lists stay in this browser. Line art from Lucide and Tabler (MIT/ISC) via Iconify; optional word links open Wikipedia or dict.org.</p>
+          <p>No accounts, ads, cookies, or tracking. Word filtering runs on your device. Settings and lists stay in this browser. Line art from Lucide and Tabler (MIT/ISC).</p>
         </details>
 
         <footer class="settings-footer">
@@ -311,7 +255,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
     </div>
   </dialog>
 
-  <!-- Loading Dialog for Firefox / Whisper Fallback (native modal traps focus & allows dismissal) -->
+  <!-- Loading Dialog for Firefox / Whisper Fallback -->
   <dialog id="loadingOverlay" class="modal-dialog loading-dialog" aria-labelledby="loadingTitle">
     <div class="loadingCard">
       <div id="loadingMascot" class="loading-mascot"></div>
@@ -335,7 +279,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
     </div>
   </dialog>
 
-  <!-- Printable Coloring & Handwriting Practice Worksheet -->
+  <!-- Printable Coloring & Handwriting Worksheets -->
   <section id="printWorksheet" aria-hidden="true">
     <div id="printSingleSheet" class="print-sheet">
       <div class="print-header">
@@ -354,10 +298,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
       <div class="print-word-model">
         <div id="printUpper" class="print-word-upper">WONDERFUL</div>
         <div id="printLower" class="print-word-lower">wonderful</div>
-        <div class="print-phonetics">
-          <span id="printSyllables" class="print-syllables">won · der · ful</span>
-          <span id="printPhonics" class="print-phonics"></span>
-        </div>
+        <div id="printSyllables" class="print-syllables">won · der · ful</div>
       </div>
       <div class="print-practice">
         <div class="print-guide-row">

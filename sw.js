@@ -1,5 +1,5 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Persistent Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v12';
+const STATIC_CACHE = 'speak-n-spell-static-v13';
 const MEDIA_CACHE = 'speak-n-spell-media-v1';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;
@@ -19,10 +19,12 @@ const STATIC_ASSETS = [
   './js/app.js',
   './js/mascot.js',
   './js/media.js',
+  './js/print.js',
   './js/starter-icons.js',
   './js/speech-engine.js',
   './js/syllables.js',
   './js/vad-worklet.js',
+  './js/whisper-fallback.js',
   './js/whisper-worker.js'
 ];
 
