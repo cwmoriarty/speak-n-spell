@@ -8,6 +8,7 @@ import {
   extractTargetWord,
   splitWordSyllables,
   getSyllables,
+  getPhonicsGuide,
   checkIsProfane,
   parseSpellingList,
   PHONICS_SOUNDS
@@ -25,6 +26,7 @@ import {
   SpeechEngine,
   flattenFloat32Arrays,
   resampleTo16k,
+  flattenAndResampleTo16k,
   isWhisperHallucination,
   formatSpokenLetter
 } from '../js/speech-engine.js';
@@ -219,15 +221,24 @@ test('peekCachedMedia instantaneously resolves offline starter words and their p
 });
 
 // 4. Audio DSP & SpeechEngine lock lifecycle
-test('flattenFloat32Arrays, resampleTo16k, and formatSpokenLetter', () => {
+test('flattenFloat32Arrays, resampleTo16k, flattenAndResampleTo16k, and formatSpokenLetter', () => {
   const flat = flattenFloat32Arrays([new Float32Array([1, 2]), new Float32Array([3, 4, 5])]);
   assert.deepEqual(Array.from(flat), [1, 2, 3, 4, 5]);
 
   const orig = new Float32Array(48000);
-  orig.fill(0.5);
+  for (let i = 0; i < orig.length; i++) orig[i] = Math.sin(i * 0.01);
   const resampled = resampleTo16k(orig, 48000);
   assert.equal(resampled.length, 16000);
-  assert.ok(Math.abs(resampled[100] - 0.5) < 1e-5);
+
+  // Fused single-pass chunked resampling must match two-pass flatten + resample
+  const chunks = [orig.subarray(0, 12000), orig.subarray(12000, 31000), orig.subarray(31000, 48000)];
+  const fused = flattenAndResampleTo16k(chunks, 48000);
+  assert.equal(fused.length, 16000);
+  let maxErr = 0;
+  for (let i = 0; i < fused.length; i++) {
+    maxErr = Math.max(maxErr, Math.abs(fused[i] - resampled[i]));
+  }
+  assert.ok(maxErr < 1e-5, `Fused 48kHz resampler diverged by ${maxErr}`);
 
   assert.equal(formatSpokenLetter('a'), 'A.');
   assert.equal(formatSpokenLetter('Z'), 'Z.');
@@ -273,18 +284,21 @@ test('PHONICS_SOUNDS covers all 26 letters and 10 digits', () => {
   }
 });
 
-// 6. Offline precache synchronization (sw.js vs PICTURE_CATALOG & OFFLINE_STARTER_ICONS)
-test('sw.js precaches all static modules, catalog items, and starter icons', () => {
+// 6. Offline precache synchronization (sw.js vs PICTURE_CATALOG) & expanded OFFLINE_STARTER_ICONS
+test('sw.js precaches all static modules and catalog items; starter icons are verified Iconify URLs', () => {
   const swSource = readFileSync(resolve(rootDir, 'sw.js'), 'utf8');
   for (const mod of ['styles.css', 'js/app.js', 'js/mascot.js', 'js/media.js', 'js/speech-engine.js', 'js/syllables.js', 'js/vad-worklet.js', 'js/whisper-worker.js']) {
     assert.ok(swSource.includes(mod), `sw.js missing static asset: ${mod}`);
   }
-  const uniqueUrls = new Set(Object.values(OFFLINE_STARTER_ICONS));
   for (const group of PICTURE_CATALOG) {
-    for (const item of group.items) uniqueUrls.add(item.url);
+    for (const item of group.items) {
+      assert.ok(swSource.includes(item.url), `sw.js missing catalog icon: ${item.url}`);
+    }
   }
-  for (const url of uniqueUrls) {
-    assert.ok(swSource.includes(url), `sw.js missing offline starter icon: ${url}`);
+  const starterEntries = Object.entries(OFFLINE_STARTER_ICONS);
+  assert.ok(starterEntries.length >= 90, `Expected >= 90 offline starter icon mappings, got ${starterEntries.length}`);
+  for (const [word, url] of starterEntries) {
+    assert.ok(url.startsWith('https://api.iconify.design/') && url.includes('.svg?color=%231d1a16'), `Invalid starter icon URL for ${word}: ${url}`);
   }
 });
 
@@ -412,19 +426,35 @@ await (async () => {
   passed++;
 })();
 
-// 9. Local profanity filter
-await (async () => {
-  assert.equal(await checkIsProfane('poop'), true);
-  assert.equal(await checkIsProfane('big fart'), true);
-  passed++;
-})();
+// 9. Synchronous on-device profanity filter & phonics guide
+test('checkIsProfane is synchronous, catches leetspeak/repeats, and avoids Scunthorpe false positives', () => {
+  assert.equal(checkIsProfane('poop'), true);
+  assert.equal(checkIsProfane('big fart'), true);
+  assert.equal(checkIsProfane('sh1t'), true);
+  assert.equal(checkIsProfane('fuuuuck'), true);
+  assert.equal(checkIsProfane('shiiiit'), true);
+  assert.equal(checkIsProfane('p00p'), true);
+  // Common children's words that contain substrings of profane words must NEVER false-positive
+  for (const safe of ['grass', 'class', 'hello', 'shell', 'butterfly', 'grape', 'peacock', 'raccoon', 'scrap', 'cocktail', 'assassin']) {
+    assert.equal(checkIsProfane(safe), false, `False positive on safe word: ${safe}`);
+  }
+  const t0 = performance.now();
+  for (let i = 0; i < 1000; i++) checkIsProfane('butterfly');
+  const elapsed = performance.now() - t0;
+  assert.ok(elapsed < 50, `Expected <50ms for 1000 profanity checks, took ${elapsed.toFixed(2)}ms`);
 
-// 10. Unslop, Gear dialog consolidation, milkweed.app palette, ARIA, & SW v7 invariants
-test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GPU motion, and v7 cache', () => {
+  assert.equal(getPhonicsGuide('cat'), 'kuh · ah · tuh');
+  assert.equal(getPhonicsGuide(''), '');
+});
+
+// 10. Unslop, Gear dialog consolidation, milkweed.app palette, ARIA, privacy & SW v11 invariants
+test('HTML, CSS, JS, and SW uphold zero-external-tracking, milkweed palette, vintage print, and v11 cache', () => {
   const html = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
   const css = readFileSync(resolve(rootDir, 'styles.css'), 'utf8');
   const appJs = readFileSync(resolve(rootDir, 'js/app.js'), 'utf8');
   const swJs = readFileSync(resolve(rootDir, 'sw.js'), 'utf8');
+  const syllablesJs = readFileSync(resolve(rootDir, 'js/syllables.js'), 'utf8');
+  const mediaJs = readFileSync(resolve(rootDir, 'js/media.js'), 'utf8');
   const manifest = readFileSync(resolve(rootDir, 'manifest.json'), 'utf8');
   const iconSvg = readFileSync(resolve(rootDir, 'icon.svg'), 'utf8');
 
@@ -438,20 +468,25 @@ test('HTML, CSS, JS, and SW uphold gear-menu consolidation, milkweed palette, GP
   assert.ok(!css.includes('#236038') && !html.includes('#236038') && !manifest.includes('#236038') && !iconSvg.includes('#236038'), 'Legacy accent #236038 must be replaced everywhere');
   assert.ok(html.includes('id="settingsBtn"') && html.includes('id="settingsDialog"'), 'All config must sit behind gear settings dialog');
   assert.ok(html.includes('id="spellingListInput"') && html.includes('id="listNav"'), 'Weekly spelling list controls must exist');
+  assert.ok(html.includes('id="copyListLinkBtn"') && html.includes('id="printListBtn"'), 'Shareable list link & weekly list print controls must exist');
+  assert.ok(html.includes('class="settings-details"'), 'Settings must include Privacy & credits disclosure');
   assert.ok(html.includes('closedby="any"'), 'Modal dialogs must declare closedby="any"');
   assert.ok(!html.includes('id="reloadBtn"') && !appJs.includes('beforeunload'), 'Bloated reload button & beforeunload popup must be removed');
   assert.ok(!appJs.includes(".src = ''"), 'Images must use removeAttribute("src") instead of empty string');
   assert.ok(!appJs.includes("card.setAttribute('role', 'button')"), 'Picture cards must not nest interactive buttons');
-  assert.ok(swJs.includes('speak-n-spell-static-v10'), 'sw.js must bump static cache version to v10');
+  assert.ok(swJs.includes('speak-n-spell-static-v11'), 'sw.js must bump static cache version to v11');
   assert.ok(swJs.includes('speak-n-spell-media-v1'), 'sw.js must decouple persistent media cache from static cache');
   assert.ok(swJs.includes('ignoreSearch: true'), 'sw.js offline fallback should ignore search params');
   assert.ok(!swJs.includes('await cache.put('), 'sw.js must use non-blocking event.waitUntil for cache writes');
   assert.ok(!swJs.includes("hostname.includes('iconify.design')"), 'sw.js must use strict hostname validation, not .includes()');
+  assert.ok(!swJs.includes('wikimedia.org'), 'sw.js must only cache drawable Iconify line art, not Wikimedia photos');
+  assert.ok(!mediaJs.includes('thumbnailUrl'), 'js/media.js must not render unmoderated Wikipedia photo thumbnails');
+  assert.ok(!html.includes('fonts.googleapis.com') && !html.includes('fonts.gstatic.com'), 'Zero external font requests (zero GDPR IP logging, 0ms font FCP)');
+  assert.ok(!html.includes('vector.profanity.dev') && !syllablesJs.includes('vector.profanity.dev'), 'Profanity filtering must run 100% on-device without external API calls');
   assert.ok(html.includes('http-equiv="Content-Security-Policy"'), 'index.html must include a CSP meta tag');
   assert.ok(html.includes('name="referrer" content="no-referrer"'), 'index.html must set no-referrer policy');
   assert.ok(!html.includes('onload='), 'index.html must not contain inline event handlers blocked by strict CSP');
   assert.ok(html.includes('<dialog id="loadingOverlay"') && html.includes('id="dismissLoadingBtn"'), 'Whisper loading overlay must be a native dismissible dialog');
-  assert.ok(html.includes('id="googleFontsLink"') && html.includes('media="print"'), 'Google Fonts must load asynchronously without blocking FCP');
   assert.ok(html.includes('class="list-nav-sep"'), 'list-nav must separate Next from Exit button');
   assert.ok(!appJs.includes("currentWord !== 'wonderful'"), 'Bootstrap must not fire unnecessary resolveWordMedia calls for initial word');
   assert.ok(/Updated<\/span><span class="tabular">\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)<\/span>/.test(html), 'libleft Updated stamp must be in Eastern TZ');

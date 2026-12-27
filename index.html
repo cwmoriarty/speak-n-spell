@@ -11,7 +11,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://api.iconify.design https://upload.wikimedia.org; connect-src 'self' https://api.iconify.design https://en.wikipedia.org https://upload.wikimedia.org https://vector.profanity.dev https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: https://api.iconify.design; connect-src 'self' https://api.iconify.design https://en.wikipedia.org https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Speak N Spell</title>
   <meta name="description" content="Voice-controlled spelling desk and printable coloring cards for kids.">
   <link rel="manifest" href="manifest.json">
@@ -21,10 +21,6 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link id="googleFontsLink" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet" media="print">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="styles.css">
 </head>
 
@@ -141,7 +137,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <div class="libleft">
     <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/8974923a7b461abc291180e5951df4dadcb31ecb" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-25 23:35 EST</span></a>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/2abaabb0cdf3a61c911fad1867a7d7a32e854c26" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-26 23:46 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -218,11 +214,15 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
         <div class="settings-divider" role="separator"></div>
 
         <div class="settings-list-section">
-          <label class="settings-label" for="spellingListInput">Weekly spelling list</label>
+          <label class="settings-label" for="spellingListInput">Spelling list</label>
           <textarea id="spellingListInput" class="settings-textarea" rows="3" placeholder="apple, banana, turtle&#10;One word per line or comma-separated"></textarea>
           <div class="settings-list-actions">
             <button id="startListBtn" type="button" class="settings-primary-btn">Start list</button>
-            <button id="clearListBtn" type="button" class="settings-secondary-btn">Clear list</button>
+            <button id="clearListBtn" type="button" class="settings-secondary-btn">Clear</button>
+          </div>
+          <div class="settings-list-tools">
+            <button id="copyListLinkBtn" type="button" class="settings-secondary-btn">Copy link</button>
+            <button id="printListBtn" type="button" class="settings-secondary-btn">Print list</button>
           </div>
         </div>
 
@@ -279,6 +279,11 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
           </button>
         </div>
 
+        <details class="settings-details">
+          <summary>Privacy &amp; credits</summary>
+          <p>No accounts, ads, cookies, or tracking. Word filtering runs on your device. Saved settings and lists stay in this browser. Line art from Lucide and Tabler (MIT/ISC) via Iconify; optional word links open Wikipedia or dict.org.</p>
+        </details>
+
         <footer class="settings-footer">
           <span id="engineStatusText" class="settings-meta"></span>
           <div class="shortcut-hints">
@@ -318,26 +323,53 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <!-- Printable Coloring & Handwriting Practice Worksheet -->
   <section id="printWorksheet" aria-hidden="true">
-    <div class="print-header">
-      <strong>Speak N Spell</strong>
-      <span id="printDate"></span>
-    </div>
-    <div id="printArtFrame" class="print-art-frame empty">
-      <img id="printArtImg" alt="">
-    </div>
-    <div class="print-word-model">
-      <div id="printUpper" class="print-word-upper">WONDERFUL</div>
-      <div id="printLower" class="print-word-lower">wonderful</div>
-      <div id="printSyllables" class="print-syllables">won · der · ful</div>
-    </div>
-    <div class="print-practice">
-      <div class="print-guide-row">
-        <span id="printTraceUpper" class="print-trace-text">WONDERFUL</span>
+    <div id="printSingleSheet" class="print-sheet">
+      <div class="print-header">
+        <div class="print-masthead">
+          <strong>Speak N Spell</strong>
+          <span class="print-subtitle">Spelling &amp; Drawing Sheet</span>
+        </div>
+        <div class="print-student-meta">
+          <span class="print-name-field">Name: <span class="print-name-line"></span></span>
+          <span id="printDate"></span>
+        </div>
       </div>
-      <div class="print-guide-row">
-        <span id="printTraceLower" class="print-trace-text">wonderful</span>
+      <div id="printArtFrame" class="print-art-frame empty">
+        <img id="printArtImg" alt="">
       </div>
-      <div class="print-guide-row"></div>
+      <div class="print-word-model">
+        <div id="printUpper" class="print-word-upper">WONDERFUL</div>
+        <div id="printLower" class="print-word-lower">wonderful</div>
+        <div class="print-phonetics">
+          <span id="printSyllables" class="print-syllables">won · der · ful</span>
+          <span id="printPhonics" class="print-phonics"></span>
+        </div>
+      </div>
+      <div class="print-practice">
+        <div class="print-guide-row">
+          <span id="printTraceUpper" class="print-trace-text">WONDERFUL</span>
+        </div>
+        <div class="print-guide-row">
+          <span id="printTraceLower" class="print-trace-text">wonderful</span>
+        </div>
+        <div class="print-guide-row"></div>
+      </div>
+      <div class="print-footer">speak-n-spell.app</div>
+    </div>
+
+    <div id="printListSheet" class="print-list-sheet">
+      <div class="print-header">
+        <div class="print-masthead">
+          <strong>Speak N Spell</strong>
+          <span class="print-subtitle">Weekly Spelling List</span>
+        </div>
+        <div class="print-student-meta">
+          <span class="print-name-field">Name: <span class="print-name-line"></span></span>
+          <span id="printListDate"></span>
+        </div>
+      </div>
+      <div id="printListRows" class="print-list-rows"></div>
+      <div class="print-footer">speak-n-spell.app</div>
     </div>
   </section>
 

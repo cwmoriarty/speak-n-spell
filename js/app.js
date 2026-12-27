@@ -1,6 +1,6 @@
 // Speak N Spell — Main Application Controller
 
-import { getSyllables, checkIsProfane, parseSpellingList } from './syllables.js';
+import { getSyllables, getPhonicsGuide, checkIsProfane, parseSpellingList } from './syllables.js';
 import { PICTURE_CATALOG, isSafeHttpsUrl, peekCachedMedia, resolveWordMedia } from './media.js';
 import { SpeechEngine, SPEEDS } from './speech-engine.js';
 import { renderMascotSvg } from './mascot.js';
@@ -64,6 +64,8 @@ const recentCountBadge = document.getElementById('recentCountBadge');
 const spellingListInput = document.getElementById('spellingListInput');
 const startListBtn = document.getElementById('startListBtn');
 const clearListBtn = document.getElementById('clearListBtn');
+const copyListLinkBtn = document.getElementById('copyListLinkBtn');
+const printListBtn = document.getElementById('printListBtn');
 const engineStatusText = document.getElementById('engineStatusText');
 
 // Whisper Loading Overlay & Print Worksheet
@@ -73,16 +75,18 @@ const loadingStatus = document.getElementById('loadingStatus');
 const progressBar = document.getElementById('progressBar');
 const startMicBtn = document.getElementById('startMicBtn');
 const dismissLoadingBtn = document.getElementById('dismissLoadingBtn');
-const googleFontsLink = document.getElementById('googleFontsLink');
 
 const printArtFrame = document.getElementById('printArtFrame');
 const printArtImg = document.getElementById('printArtImg');
 const printUpper = document.getElementById('printUpper');
 const printLower = document.getElementById('printLower');
 const printSyllables = document.getElementById('printSyllables');
+const printPhonics = document.getElementById('printPhonics');
 const printTraceUpper = document.getElementById('printTraceUpper');
 const printTraceLower = document.getElementById('printTraceLower');
 const printDate = document.getElementById('printDate');
+const printListDate = document.getElementById('printListDate');
+const printListRows = document.getElementById('printListRows');
 
 // State
 const MAX_RECENT_WORDS = 8;
@@ -118,7 +122,8 @@ let allLetterNodes = [];
 let letterNodesByIdx = [];
 let activeHighlightNodes = [];
 let upperLetterNodes = [];
-let cachedFontFamily = 'Open Sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+let cachedFontFamily = '"Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif';
+let copyLinkResetTimer = null;
 
 const textMeasureCanvas = document.createElement('canvas');
 const textMeasureCtx = textMeasureCanvas.getContext('2d');
@@ -376,6 +381,7 @@ function onLetterTap(ch, idx) {
 
 function createLetterLine(container, chars, rawChars, isUpperLine) {
   container.innerHTML = '';
+  const frag = document.createDocumentFragment();
   let charIdx = 0;
 
   for (let i = 0; i < rawChars.length; i++) {
@@ -386,7 +392,7 @@ function createLetterLine(container, chars, rawChars, isUpperLine) {
       const spaceSpan = document.createElement('span');
       spaceSpan.className = 'letter-space';
       spaceSpan.textContent = ' ';
-      container.appendChild(spaceSpan);
+      frag.appendChild(spaceSpan);
       continue;
     }
 
@@ -416,8 +422,9 @@ function createLetterLine(container, chars, rawChars, isUpperLine) {
       letterNodesByIdx[thisIdx].push(span);
     }
 
-    container.appendChild(span);
+    frag.appendChild(span);
   }
+  container.appendChild(frag);
 }
 
 function renderWordLetters(word) {
@@ -492,7 +499,6 @@ function setDisplayMode(hasIcon, imageUrl, { word = '', isLineArt = true } = {})
     displayArea.classList.add('no-split');
   }
 
-  updatePrintWorksheet(word || currentWord, nextUrl);
   scheduleResize();
 }
 
@@ -502,7 +508,15 @@ wordImage?.addEventListener('error', () => {
   setDisplayMode(false);
 });
 
-// --- Printable Coloring & Handwriting Worksheet ---
+// --- Printable Coloring, Handwriting & Weekly List Worksheets (Lazy Render) ---
+function formatPrintDate() {
+  return new Date().toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+}
+
 function updatePrintWorksheet(word, iconUrl) {
   if (!printUpper || !printLower) return;
   const clean = word && word.toUpperCase() !== 'NO' ? word : '';
@@ -515,6 +529,9 @@ function updatePrintWorksheet(word, iconUrl) {
   if (printSyllables) {
     printSyllables.textContent = clean ? getSyllables(clean) : '';
   }
+  if (printPhonics) {
+    printPhonics.textContent = clean ? getPhonicsGuide(clean) : '';
+  }
   if (printTraceUpper) {
     printTraceUpper.textContent = clean.toUpperCase();
   }
@@ -522,11 +539,7 @@ function updatePrintWorksheet(word, iconUrl) {
     printTraceLower.textContent = clean.toLowerCase();
   }
   if (printDate) {
-    printDate.textContent = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
+    printDate.textContent = formatPrintDate();
   }
   if (printArtFrame && printArtImg) {
     if (iconUrl) {
@@ -544,6 +557,8 @@ function updatePrintWorksheet(word, iconUrl) {
 }
 
 async function printCurrentWorksheet() {
+  document.body.classList.remove('print-mode-list');
+  updatePrintWorksheet(currentWord, currentIconUrl);
   if (currentIconUrl && printArtImg) {
     if (!printArtImg.complete || printArtImg.naturalWidth === 0) {
       await new Promise((resolve) => {
@@ -568,6 +583,52 @@ async function printCurrentWorksheet() {
       ]);
     }
   }
+  window.print();
+}
+
+function printWeeklyListWorksheet() {
+  const words = getActiveOrDraftSpellingList();
+  if (words.length === 0 || !printListRows) return;
+  if (printListDate) printListDate.textContent = formatPrintDate();
+  printListRows.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  words.forEach((word, i) => {
+    const row = document.createElement('div');
+    row.className = 'print-list-item';
+
+    const num = document.createElement('span');
+    num.className = 'print-list-num';
+    num.textContent = `${i + 1}.`;
+
+    const col = document.createElement('div');
+    col.className = 'print-list-word-col';
+
+    const wordEl = document.createElement('div');
+    wordEl.className = 'print-list-word';
+    wordEl.textContent = word;
+
+    const meta = document.createElement('div');
+    meta.className = 'print-list-meta';
+    meta.textContent = getSyllables(word);
+
+    col.appendChild(wordEl);
+    col.appendChild(meta);
+
+    const guide = document.createElement('div');
+    guide.className = 'print-list-guide';
+    const trace = document.createElement('span');
+    trace.className = 'print-list-trace';
+    trace.textContent = word.toLowerCase();
+    guide.appendChild(trace);
+
+    row.appendChild(num);
+    row.appendChild(col);
+    row.appendChild(guide);
+    frag.appendChild(row);
+  });
+  printListRows.appendChild(frag);
+  document.body.classList.add('print-mode-list');
+  closeModal(settingsDialog);
   window.print();
 }
 
@@ -618,6 +679,7 @@ function renderPictureDialog({ focusActiveTab = false, force = false } = {}) {
   renderedPictureCategory = activePictureCategory;
 
   pictureTabs.innerHTML = '';
+  const tabFrag = document.createDocumentFragment();
   PICTURE_CATALOG.forEach((group, idx) => {
     const tab = document.createElement('button');
     tab.type = 'button';
@@ -643,8 +705,9 @@ function renderPictureDialog({ focusActiveTab = false, force = false } = {}) {
         renderPictureDialog({ focusActiveTab: true });
       }
     });
-    pictureTabs.appendChild(tab);
+    tabFrag.appendChild(tab);
   });
+  pictureTabs.appendChild(tabFrag);
 
   if (focusActiveTab) {
     pictureTabs.querySelector('.dialog-tab.active')?.focus();
@@ -654,6 +717,7 @@ function renderPictureDialog({ focusActiveTab = false, force = false } = {}) {
     PICTURE_CATALOG.find((g) => g.category === activePictureCategory) || PICTURE_CATALOG[0];
   pictureGrid.classList.toggle('cols-3', currentGroup.items.length === 6);
   pictureGrid.innerHTML = '';
+  const gridFrag = document.createDocumentFragment();
 
   for (const item of currentGroup.items) {
     const card = document.createElement('div');
@@ -695,8 +759,9 @@ function renderPictureDialog({ focusActiveTab = false, force = false } = {}) {
 
     card.appendChild(selectBtn);
     card.appendChild(printAction);
-    pictureGrid.appendChild(card);
+    gridFrag.appendChild(card);
   }
+  pictureGrid.appendChild(gridFrag);
 }
 
 function openPictureDialog() {
@@ -752,10 +817,11 @@ function renderRecentTray() {
   }
 
   recentTray.classList.add('has-items');
+  const frag = document.createDocumentFragment();
   const label = document.createElement('span');
   label.className = 'recent-label';
   label.textContent = 'Recent';
-  recentTray.appendChild(label);
+  frag.appendChild(label);
 
   for (const w of recentWords) {
     const btn = document.createElement('button');
@@ -769,8 +835,9 @@ function renderRecentTray() {
     btn.addEventListener('click', () => {
       handleWordSelected(w, { fromRecent: true });
     });
-    recentTray.appendChild(btn);
+    frag.appendChild(btn);
   }
+  recentTray.appendChild(frag);
 }
 
 function dockBrandHeader() {
@@ -821,7 +888,7 @@ function syncThemeColorMeta() {
   const isDark =
     themePreference === 'dark' ||
     (themePreference === 'system' && Boolean(darkSchemeMedia?.matches));
-  themeColorMeta.setAttribute('content', isDark ? '#161513' : '#2d6a4f');
+  themeColorMeta.setAttribute('content', isDark ? '#171512' : '#2d6a4f');
 }
 
 function applyTheme(choice) {
@@ -874,6 +941,7 @@ function updatePhonicsUI() {
 function populateVoiceSelect(voices) {
   if (!voiceSelect) return;
   voiceSelect.innerHTML = '<option value="">Automatic (clear voice)</option>';
+  const frag = document.createDocumentFragment();
   for (const v of voices) {
     const opt = document.createElement('option');
     opt.value = v.voiceURI;
@@ -882,8 +950,9 @@ function populateVoiceSelect(voices) {
     if (preferredVoiceURI && (v.voiceURI === preferredVoiceURI || v.name === preferredVoiceURI)) {
       opt.selected = true;
     }
-    voiceSelect.appendChild(opt);
+    frag.appendChild(opt);
   }
+  voiceSelect.appendChild(frag);
 }
 
 function updateEngineStatusUI() {
@@ -922,14 +991,63 @@ function openSettingsDialog() {
   openModal(settingsDialog);
 }
 
-// --- Weekly Spelling List Mode ---
+// --- Weekly Spelling List Mode & Shareable Links ---
+function getActiveOrDraftSpellingList() {
+  const raw = spellingListInput?.value || '';
+  const parsed = parseSpellingList(raw);
+  return parsed.length > 0 ? parsed : spellingList;
+}
+
 function syncSpellingListButtons() {
   const raw = spellingListInput?.value || '';
-  if (startListBtn) {
-    startListBtn.disabled = parseSpellingList(raw).length === 0;
+  const draftCount = parseSpellingList(raw).length;
+  const usableCount = draftCount || spellingList.length;
+  if (startListBtn) startListBtn.disabled = draftCount === 0;
+  if (clearListBtn) clearListBtn.disabled = spellingList.length === 0 && !raw.trim();
+  if (copyListLinkBtn) copyListLinkBtn.disabled = usableCount === 0;
+  if (printListBtn) printListBtn.disabled = usableCount === 0;
+}
+
+async function copyShareableListLink() {
+  const words = getActiveOrDraftSpellingList();
+  if (words.length === 0) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set('list', words.join(','));
+  const shareUrl = url.toString();
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+    } else {
+      window.history.replaceState(null, '', shareUrl);
+    }
+    if (copyListLinkBtn) {
+      clearTimeout(copyLinkResetTimer);
+      copyListLinkBtn.textContent = 'Copied';
+      copyLinkResetTimer = setTimeout(() => {
+        copyListLinkBtn.textContent = 'Copy link';
+      }, 1800);
+    }
+  } catch {
+    window.history.replaceState(null, '', shareUrl);
   }
-  if (clearListBtn) {
-    clearListBtn.disabled = spellingList.length === 0 && !raw.trim();
+}
+
+function loadSharedListFromUrl() {
+  try {
+    const param = new URLSearchParams(window.location.search).get('list');
+    if (!param) return false;
+    const parsed = parseSpellingList(param).filter((w) => !checkIsProfane(w));
+    if (parsed.length === 0) return false;
+    spellingList = parsed;
+    spellingListIndex = 0;
+    if (spellingListInput) spellingListInput.value = spellingList.join('\n');
+    try {
+      localStorage.setItem('speak_word_list', JSON.stringify(spellingList));
+    } catch {}
+    updateListNavUI();
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1028,12 +1146,7 @@ async function handleWordSelected(
     }
 
     if (!fromRecent && !fromCatalog) {
-      const isBad = await checkIsProfane(word, signal);
-      if (myMatchSeq !== spellingMatchSeq) {
-        speechEngine.releaseLock(lockToken);
-        return;
-      }
-
+      const isBad = checkIsProfane(word);
       if (isBad) {
         if (isPracticeHidden) setPracticeHidden(false, { cancelActiveSpeech: false });
         currentWord = 'NO';
@@ -1046,7 +1159,6 @@ async function handleWordSelected(
         clearLetterHighlights();
         updateSyllablesUI('');
         updateReferenceUI('', '', '');
-        updatePrintWorksheet('', null);
         scheduleResize();
         setMascotState('retry', "Let's pick a different word", { isError: true });
         speechEngine.speakMessage("Let's pick a different word.", getSpeechRate(), lockToken);
@@ -1129,7 +1241,7 @@ async function handleWordSelected(
           token: lockToken
         });
       }
-    }, 180);
+    }, 80);
   } catch (err) {
     console.warn('handleWordSelected error:', err);
     speechEngine.releaseLock(lockToken);
@@ -1151,7 +1263,7 @@ function handleRepeat() {
         token: lockToken
       });
     }
-  }, 160);
+  }, 80);
 }
 
 // --- Wake Lock & Fullscreen ---
@@ -1302,9 +1414,20 @@ clearRecentBtn?.addEventListener('click', clearRecentWords);
 spellingListInput?.addEventListener('input', syncSpellingListButtons);
 startListBtn?.addEventListener('click', () => startSpellingList(spellingListInput?.value || ''));
 clearListBtn?.addEventListener('click', clearSpellingList);
+copyListLinkBtn?.addEventListener('click', copyShareableListLink);
+printListBtn?.addEventListener('click', printWeeklyListWorksheet);
 listPrevBtn?.addEventListener('click', () => stepSpellingList(-1));
 listNextBtn?.addEventListener('click', () => stepSpellingList(1));
 listExitBtn?.addEventListener('click', exitSpellingList);
+
+window.addEventListener('beforeprint', () => {
+  if (!document.body.classList.contains('print-mode-list')) {
+    updatePrintWorksheet(currentWord, currentIconUrl);
+  }
+});
+window.addEventListener('afterprint', () => {
+  document.body.classList.remove('print-mode-list');
+});
 
 syllablesEl?.addEventListener('click', () => {
   const sel = window.getSelection ? window.getSelection().toString() : '';
@@ -1440,24 +1563,6 @@ window.addEventListener(
 window.addEventListener('resize', scheduleResize);
 window.addEventListener('orientationchange', scheduleResize);
 
-// Activate non-blocking Google Fonts stylesheet without inline JS (CSP-safe)
-if (googleFontsLink) {
-  if (googleFontsLink.sheet) {
-    googleFontsLink.media = 'all';
-  } else {
-    googleFontsLink.addEventListener('load', () => {
-      googleFontsLink.media = 'all';
-    }, { once: true });
-  }
-}
-
-if (document.fonts?.ready) {
-  document.fonts.ready.then(() => {
-    refreshCachedFontFamily();
-    scheduleResize();
-  });
-}
-
 // --- Bootstrap ---
 attachLightDismissFallback();
 if (loadingMascot) loadingMascot.innerHTML = renderMascotSvg('listening');
@@ -1467,10 +1572,34 @@ initPreferences();
 updateOnlineStatus();
 loadRecentWords();
 loadSavedSpellingList();
-renderWordLetters(currentWord);
-updateSyllablesUI(currentWord);
-updateReferenceUI(currentDestinationUrl, 'Wikipedia', currentWord);
-updatePrintWorksheet(currentWord, null);
+
+const hasSharedList = loadSharedListFromUrl();
+if (hasSharedList && spellingList.length > 0) {
+  currentWord = spellingList[0];
+  dockBrandHeader();
+  renderWordLetters(currentWord);
+  updateSyllablesUI(currentWord);
+  const cached = peekCachedMedia(currentWord);
+  const fallbackRefUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(currentWord.trim().replace(/\s+/g, '_'))}`;
+  if (cached && cached.iconUrl) {
+    setDisplayMode(true, cached.iconUrl, { word: currentWord, isLineArt: true });
+    updateReferenceUI(cached.referenceUrl || fallbackRefUrl, cached.serviceName || 'Wikipedia', currentWord);
+  } else {
+    setDisplayMode(false, null, { word: currentWord });
+    updateReferenceUI(fallbackRefUrl, 'Wikipedia', currentWord);
+    const seq = spellingMatchSeq;
+    resolveWordMedia(currentWord).then((media) => {
+      if (!media || seq !== spellingMatchSeq) return;
+      updateReferenceUI(media.referenceUrl, media.serviceName, currentWord);
+      setDisplayMode(Boolean(media.iconUrl), media.iconUrl, { word: currentWord, isLineArt: true });
+    });
+  }
+} else {
+  renderWordLetters(currentWord);
+  updateSyllablesUI(currentWord);
+  updateReferenceUI(currentDestinationUrl, 'Wikipedia', currentWord);
+}
+
 refreshCachedFontFamily();
 requestWakeLock();
 scheduleResize();

@@ -56,6 +56,42 @@ export function resampleTo16k(audioData, origSampleRate) {
   return result;
 }
 
+/**
+ * Fused single-pass flatten + resample directly to 16 kHz Float32Array.
+ * Avoids allocating an intermediate multi-megabyte flat PCM buffer on every Whisper utterance.
+ */
+export function flattenAndResampleTo16k(chunks, origSampleRate) {
+  if (!chunks || chunks.length === 0) return new Float32Array(0);
+  if (!origSampleRate || origSampleRate === 16000) return flattenFloat32Arrays(chunks);
+
+  let totalLength = 0;
+  for (let i = 0; i < chunks.length; i++) totalLength += chunks[i].length;
+  if (totalLength === 0) return new Float32Array(0);
+
+  if (origSampleRate === 48000) {
+    const outLen = Math.floor(totalLength / 3);
+    const out = new Float32Array(outLen);
+    let outIdx = 0;
+    let sum = 0;
+    let count = 0;
+    for (let c = 0; c < chunks.length && outIdx < outLen; c++) {
+      const ch = chunks[c];
+      for (let i = 0; i < ch.length && outIdx < outLen; i++) {
+        sum += ch[i];
+        count++;
+        if (count === 3) {
+          out[outIdx++] = sum * 0.33333334;
+          sum = 0;
+          count = 0;
+        }
+      }
+    }
+    return out;
+  }
+
+  return resampleTo16k(flattenFloat32Arrays(chunks), origSampleRate);
+}
+
 export function isWhisperHallucination(transcript) {
   if (!transcript || typeof transcript !== 'string') return true;
   const trimmed = transcript.trim();
@@ -875,12 +911,7 @@ export class SpeechEngine {
 
     this.micStartPromise = (async () => {
       try {
-        if (!this.micAudioCtx) {
-          this.micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (this.micAudioCtx.state === 'suspended') {
-          await this.micAudioCtx.resume();
-        }
+        // Request mic stream BEFORE resuming AudioContext so Firefox/Safari unlock audio cleanly
         if (!this.micStream) {
           const stream = await navigator.mediaDevices.getUserMedia({
             audio: {
@@ -894,6 +925,26 @@ export class SpeechEngine {
             return;
           }
           this.micStream = stream;
+        }
+
+        if (!this.micAudioCtx) {
+          this.micAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.micAudioCtx.state === 'suspended') {
+          // Bound resume() with a 350ms timeout so auto-start outside a user gesture never deadlocks micStartPromise
+          await Promise.race([
+            this.micAudioCtx.resume().catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 350))
+          ]);
+          if (this.micAudioCtx.state === 'suspended' && typeof window !== 'undefined') {
+            const unlockOnce = () => {
+              if (this.isEnabled && this.micAudioCtx?.state === 'suspended') {
+                this.micAudioCtx.resume().catch(() => {});
+              }
+            };
+            window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+            window.addEventListener('keydown', unlockOnce, { once: true });
+          }
         }
 
         if (!this.micGraphReady) {
@@ -988,10 +1039,9 @@ export class SpeechEngine {
 
       const chunksNeeded = Math.max(3, Math.round((1.0 * sampleRate) / 4096));
       if (this.silenceBuffers >= chunksNeeded || this.speechBuffer.length >= maxUtteranceChunks) {
-        const rawAudio = flattenFloat32Arrays(this.speechBuffer);
+        const audio16k = flattenAndResampleTo16k(this.speechBuffer, sampleRate);
         this.resetAudioBuffers();
 
-        const audio16k = resampleTo16k(rawAudio, sampleRate);
         if (audio16k.length >= 8000 && this.whisperWorker) {
           this.isTranscribing = true;
           const id = ++this.transcribeReqId;

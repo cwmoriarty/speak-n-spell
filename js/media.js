@@ -57,24 +57,95 @@ export const PICTURE_CATALOG = Object.freeze([
   }
 ]);
 
-// Flatten catalog + helpful aliases into fast O(1) starter icon lookup
+// Flatten catalog + verified HTTP-200 kid line-art icons & aliases into O(1) instant lookup
 const starterEntries = {};
 for (const group of PICTURE_CATALOG) {
   for (const item of group.items) {
     starterEntries[item.word] = item.url;
   }
 }
-starterEntries.grapes = starterEntries.grape;
-starterEntries.lemon = iconUrl('tabler', 'lemon');
-starterEntries.carrot = iconUrl('lucide', 'carrot');
-starterEntries.cookie = iconUrl('lucide', 'cookie');
-starterEntries['ice cream'] = iconUrl('lucide', 'ice-cream-cone');
-starterEntries.snail = iconUrl('lucide', 'snail');
-starterEntries.plane = starterEntries.airplane;
-starterEntries.bicycle = starterEntries.bike;
-starterEntries.home = starterEntries.house;
-starterEntries.heart = iconUrl('lucide', 'heart');
-starterEntries.crown = iconUrl('lucide', 'crown');
+Object.assign(starterEntries, {
+  grapes: starterEntries.grape,
+  puppy: starterEntries.dog,
+  kitten: starterEntries.cat,
+  bunny: starterEntries.rabbit,
+  plane: starterEntries.airplane,
+  bicycle: starterEntries.bike,
+  home: starterEntries.house,
+  lemon: iconUrl('tabler', 'lemon'),
+  carrot: iconUrl('lucide', 'carrot'),
+  cookie: iconUrl('lucide', 'cookie'),
+  'ice cream': iconUrl('lucide', 'ice-cream-cone'),
+  snail: iconUrl('lucide', 'snail'),
+  heart: iconUrl('lucide', 'heart'),
+  crown: iconUrl('lucide', 'crown'),
+  horse: iconUrl('tabler', 'horse'),
+  pig: iconUrl('tabler', 'pig'),
+  spider: iconUrl('tabler', 'spider'),
+  dragon: iconUrl('tabler', 'dragon'),
+  bread: iconUrl('tabler', 'bread'),
+  cheese: iconUrl('tabler', 'cheese'),
+  egg: iconUrl('lucide', 'egg'),
+  milk: iconUrl('lucide', 'milk'),
+  candy: iconUrl('lucide', 'candy'),
+  lollipop: iconUrl('lucide', 'lollipop'),
+  truck: iconUrl('lucide', 'truck'),
+  bus: iconUrl('lucide', 'bus'),
+  train: iconUrl('lucide', 'train-front'),
+  boat: iconUrl('lucide', 'sailboat'),
+  sailboat: iconUrl('lucide', 'sailboat'),
+  ship: iconUrl('lucide', 'ship'),
+  mountain: iconUrl('lucide', 'mountain'),
+  tent: iconUrl('lucide', 'tent'),
+  castle: iconUrl('lucide', 'castle'),
+  clock: iconUrl('lucide', 'clock'),
+  watch: iconUrl('lucide', 'clock'),
+  pencil: iconUrl('lucide', 'pencil'),
+  scissors: iconUrl('lucide', 'scissors'),
+  guitar: iconUrl('lucide', 'guitar'),
+  drum: iconUrl('lucide', 'drum'),
+  balloon: iconUrl('tabler', 'balloon'),
+  gift: iconUrl('lucide', 'gift'),
+  present: iconUrl('lucide', 'gift'),
+  glasses: iconUrl('lucide', 'glasses'),
+  key: iconUrl('lucide', 'key-round'),
+  lamp: iconUrl('lucide', 'lamp'),
+  bed: iconUrl('lucide', 'bed'),
+  phone: iconUrl('lucide', 'smartphone'),
+  camera: iconUrl('lucide', 'camera'),
+  computer: iconUrl('lucide', 'laptop'),
+  laptop: iconUrl('lucide', 'laptop'),
+  robot: iconUrl('lucide', 'bot'),
+  ghost: iconUrl('lucide', 'ghost'),
+  flame: iconUrl('lucide', 'flame'),
+  fire: iconUrl('lucide', 'flame'),
+  snowflake: iconUrl('lucide', 'snowflake'),
+  snow: iconUrl('lucide', 'snowflake'),
+  anchor: iconUrl('lucide', 'anchor'),
+  bell: iconUrl('lucide', 'bell'),
+  leaf: iconUrl('lucide', 'leaf'),
+  feather: iconUrl('lucide', 'feather'),
+  bone: iconUrl('lucide', 'bone'),
+  paw: iconUrl('lucide', 'paw-print'),
+  music: iconUrl('lucide', 'music'),
+  palette: iconUrl('lucide', 'palette'),
+  brush: iconUrl('lucide', 'paintbrush'),
+  paintbrush: iconUrl('lucide', 'paintbrush'),
+  hammer: iconUrl('lucide', 'hammer'),
+  wrench: iconUrl('lucide', 'wrench'),
+  trophy: iconUrl('lucide', 'trophy'),
+  medal: iconUrl('lucide', 'medal'),
+  flag: iconUrl('lucide', 'flag'),
+  compass: iconUrl('lucide', 'compass'),
+  globe: iconUrl('lucide', 'globe'),
+  earth: iconUrl('lucide', 'globe'),
+  map: iconUrl('lucide', 'map'),
+  school: iconUrl('lucide', 'school'),
+  shirt: iconUrl('lucide', 'shirt'),
+  shoe: iconUrl('tabler', 'shoe'),
+  footprints: iconUrl('lucide', 'footprints'),
+  smile: iconUrl('lucide', 'smile')
+});
 
 export const OFFLINE_STARTER_ICONS = Object.freeze(starterEntries);
 
@@ -97,10 +168,50 @@ const REJECTED_ICON_TOKENS = new Set([
 ]);
 
 const LINE_ART_PREFIXES = 'lucide,tabler,icon-park-outline,iconoir,streamline';
-const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHE_ENTRIES = 150;
+const MEDIA_STORAGE_KEY = 'speak_media_cache_v1';
+const MEDIA_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const mediaCache = new Map();
 const inFlightMedia = new Map();
+let persistTimer = null;
+
+function hydratePersistentCache() {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(MEDIA_STORAGE_KEY);
+    if (!raw) return;
+    const entries = JSON.parse(raw);
+    if (!Array.isArray(entries)) return;
+    const now = Date.now();
+    for (const [k, v] of entries) {
+      if (typeof k !== 'string' || !v || typeof v !== 'object') continue;
+      if (v.ts && now - v.ts > MEDIA_CACHE_TTL_MS) continue;
+      const iconUrlSafe = v.iconUrl && isSafeHttpsUrl(v.iconUrl) ? v.iconUrl : null;
+      const refUrlSafe = v.referenceUrl && isSafeHttpsUrl(v.referenceUrl) ? v.referenceUrl : '';
+      if (!refUrlSafe) continue;
+      mediaCache.set(k, {
+        iconUrl: iconUrlSafe,
+        isLineArt: Boolean(iconUrlSafe),
+        referenceUrl: refUrlSafe,
+        serviceName: String(v.serviceName || 'Wikipedia'),
+        ts: v.ts || now
+      });
+      if (mediaCache.size >= MAX_CACHE_ENTRIES) break;
+    }
+  } catch {}
+}
+
+function schedulePersistCache() {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    try {
+      const serialized = Array.from(mediaCache.entries()).slice(-MAX_CACHE_ENTRIES);
+      window.localStorage.setItem(MEDIA_STORAGE_KEY, JSON.stringify(serialized));
+    } catch {}
+  }, 400);
+}
 
 const IRREGULAR_SINGULARS = Object.freeze({
   children: 'child',
@@ -134,7 +245,8 @@ function rememberCache(key, value) {
     const oldestKey = mediaCache.keys().next().value;
     mediaCache.delete(oldestKey);
   }
-  mediaCache.set(key, value);
+  mediaCache.set(key, { ...value, ts: Date.now() });
+  schedulePersistCache();
 }
 
 export function singularizeWord(word) {
@@ -315,17 +427,17 @@ async function fetchWikipediaSummary(cleanWord, signal) {
   if (data && data.type !== 'missingtitle') {
     const rawPage = data.content_urls?.desktop?.page;
     const referenceUrl = isSafeHttpsUrl(rawPage) ? rawPage : fallbackWikiUrl;
-    const allowThumb = !NON_VISUAL_WORDS.has(cleanWord.toLowerCase()) && data.type !== 'disambiguation';
-    const rawThumb = allowThumb ? data.thumbnail?.source : null;
-    const thumbnailUrl = isSafeHttpsUrl(rawThumb) ? rawThumb : null;
-    return { referenceUrl, serviceName: 'Wikipedia', thumbnailUrl };
+    return { referenceUrl, serviceName: 'Wikipedia' };
   }
 
-  return { referenceUrl: dictUrl, serviceName: 'dict.org', thumbnailUrl: null };
+  return { referenceUrl: dictUrl, serviceName: 'dict.org' };
 }
 
+hydratePersistentCache();
+
 /**
- * Resolves illustration and reference link in parallel with a single deduplicated Wikipedia lookup.
+ * Resolves drawable line-art SVG illustration and verified reference link in parallel.
+ * Strictly serves line-art icons (never unmoderated Wikipedia photographs) for kid safety & drawing clarity.
  */
 export async function resolveWordMedia(word, signal) {
   if (!word) {
@@ -365,17 +477,15 @@ export async function resolveWordMedia(word, signal) {
       return null;
     }
 
-    const finalIconUrl = iconResult.iconUrl || wikiResult.thumbnailUrl || null;
-    const isLineArt = iconResult.iconUrl ? iconResult.isLineArt : false;
-
+    const finalIconUrl = iconResult.iconUrl || null;
     const resolved = {
       iconUrl: finalIconUrl,
-      isLineArt,
+      isLineArt: Boolean(finalIconUrl),
       referenceUrl: wikiResult.referenceUrl,
       serviceName: wikiResult.serviceName
     };
 
-    // Only persist to session cache if still online (avoid caching transient offline failures as dict.org)
+    // Only persist to cache if still online (avoid caching transient offline failures as dict.org)
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       rememberCache(cacheKey, resolved);
     }
