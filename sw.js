@@ -1,5 +1,5 @@
 // Speak N Spell Service Worker — Clean Offline Caching & Persistent Bounded Media Cache
-const STATIC_CACHE = 'speak-n-spell-static-v13';
+const STATIC_CACHE = 'speak-n-spell-static-v14';
 const MEDIA_CACHE = 'speak-n-spell-media-v1';
 const ACTIVE_CACHES = new Set([STATIC_CACHE, MEDIA_CACHE]);
 const MAX_MEDIA_ENTRIES = 160;

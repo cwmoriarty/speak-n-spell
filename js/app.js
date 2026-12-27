@@ -201,11 +201,11 @@ function syncWordScale() {
     const lowerW = lowerEl.scrollWidth;
     if (upperW > maxW) {
       const cur = parseFloat(getComputedStyle(upperEl).fontSize);
-      upperEl.style.fontSize = `${Math.max(20, Math.floor((cur * maxW) / upperW))}px`;
+      upperEl.style.fontSize = `${Math.max(18, Math.floor((cur * maxW * 0.96) / upperW))}px`;
     }
     if (lowerW > maxW) {
       const cur = parseFloat(getComputedStyle(lowerEl).fontSize);
-      lowerEl.style.fontSize = `${Math.max(20, Math.floor((cur * maxW) / lowerW))}px`;
+      lowerEl.style.fontSize = `${Math.max(18, Math.floor((cur * maxW * 0.96) / lowerW))}px`;
     }
   });
 }
