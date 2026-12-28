@@ -230,7 +230,7 @@ export class SpeechEngine {
       const utterance = new SpeechSynthesisUtterance(step.text);
       this.activeUtterance = utterance;
       if (chosenVoice) utterance.voice = chosenVoice;
-      utterance.lang = chosenVoice?.lang || 'en-US';
+      utterance.lang = (chosenVoice?.lang || 'en-US').replace('_', '-');
       utterance.volume = 1.0;
       utterance.rate = step.rate || rate;
       utterance.pitch = 1.0;
@@ -280,6 +280,7 @@ export class SpeechEngine {
       };
       armWatchdog(baseWait);
 
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       window.speechSynthesis.speak(utterance);
     };
 

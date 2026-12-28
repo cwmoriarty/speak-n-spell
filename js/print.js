@@ -51,40 +51,46 @@ export function updateSinglePrintWorksheet(word, iconUrl) {
   }
 }
 
+async function waitForImageReady(img, loadTimeoutMs = 1500, decodeTimeoutMs = 400) {
+  if (!img) return;
+  if (!img.complete || img.naturalWidth === 0) {
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        img.removeEventListener('load', done);
+        img.removeEventListener('error', done);
+        resolve();
+      };
+      const timer = setTimeout(done, loadTimeoutMs);
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+      if (img.complete && img.naturalWidth > 0) done();
+    });
+  }
+  if (typeof img.decode === 'function') {
+    await Promise.race([
+      img.decode().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, decodeTimeoutMs))
+    ]);
+  }
+}
+
 export async function printSingleWorksheet(word, iconUrl) {
   document.body.classList.remove('print-mode-list');
   updateSinglePrintWorksheet(word, iconUrl);
 
   if (iconUrl && printArtImg) {
-    if (!printArtImg.complete || printArtImg.naturalWidth === 0) {
-      await new Promise((resolve) => {
-        const done = () => {
-          clearTimeout(timer);
-          printArtImg.removeEventListener('load', done);
-          printArtImg.removeEventListener('error', done);
-          resolve();
-        };
-        const timer = setTimeout(done, 1500);
-        printArtImg.addEventListener('load', done, { once: true });
-        printArtImg.addEventListener('error', done, { once: true });
-        if (printArtImg.complete && printArtImg.naturalWidth > 0) done();
-      });
-    }
-    if (typeof printArtImg.decode === 'function') {
-      await Promise.race([
-        printArtImg.decode().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 400))
-      ]);
-    }
+    await waitForImageReady(printArtImg);
   }
   window.print();
 }
 
-export function printWeeklyListWorksheet(words) {
+export async function printWeeklyListWorksheet(words) {
   if (!Array.isArray(words) || words.length === 0 || !printListRows) return;
   if (printListDate) printListDate.textContent = formatPrintDate();
   printListRows.innerHTML = '';
 
+  const pendingThumbs = [];
   const frag = document.createDocumentFragment();
   words.forEach((word, i) => {
     const row = document.createElement('div');
@@ -103,6 +109,7 @@ export function printWeeklyListWorksheet(words) {
       thumb.src = media.iconUrl;
       thumb.alt = '';
       thumbSlot.appendChild(thumb);
+      pendingThumbs.push(thumb);
     }
 
     const col = document.createElement('div');
@@ -124,6 +131,9 @@ export function printWeeklyListWorksheet(words) {
     const trace = document.createElement('span');
     trace.className = 'print-list-trace';
     trace.textContent = word.toLowerCase();
+    if (word.length > 12) {
+      trace.style.fontSize = `${Math.max(16, Math.floor(380 / word.length))}px`;
+    }
     guide.appendChild(trace);
 
     row.appendChild(num);
@@ -135,6 +145,9 @@ export function printWeeklyListWorksheet(words) {
 
   printListRows.appendChild(frag);
   document.body.classList.add('print-mode-list');
+  if (pendingThumbs.length > 0) {
+    await Promise.all(pendingThumbs.map((img) => waitForImageReady(img, 1200, 300)));
+  }
   window.print();
 }
 

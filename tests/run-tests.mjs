@@ -227,6 +227,38 @@ test('SpeechEngine lock lifecycle, letter queue, and digraph phonics queue', () 
   eng.cancelSpeech();
   assert.equal(eng.isSpeaking, false);
   assert.equal(formatSpokenLetter('a'), 'A.');
+
+  // Locale normalization & paused synthesis recovery in runUtteranceQueue
+  const prevWin = globalThis.window;
+  const prevUtterance = globalThis.SpeechSynthesisUtterance;
+  try {
+    let resumeCalls = 0;
+    const spoken = [];
+    globalThis.SpeechSynthesisUtterance = class {
+      constructor(text) { this.text = text; this.lang = ''; this.voice = null; this.rate = 1; this.volume = 1; this.pitch = 1; }
+    };
+    globalThis.window = {
+      speechSynthesis: {
+        paused: true,
+        speaking: false,
+        resume() { resumeCalls++; this.paused = false; },
+        cancel() {},
+        speak(u) { spoken.push(u); },
+        getVoices() { return [{ name: 'Mock US', lang: 'en_US', default: true, localService: true }]; }
+      }
+    };
+    const engTts = new SpeechEngine();
+    engTts.runUtteranceQueue([{ text: 'apple', rate: 0.9, pauseAfterMs: 0 }]);
+    assert.equal(resumeCalls, 1);
+    assert.equal(spoken.length, 1);
+    assert.equal(spoken[0].lang, 'en-US');
+    engTts.cancelSpeech();
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevUtterance === undefined) delete globalThis.SpeechSynthesisUtterance;
+    else globalThis.SpeechSynthesisUtterance = prevUtterance;
+  }
 });
 
 // 6. Lazy WhisperFallback DSP, hallucination filtering, error recovery & mic dedup

@@ -210,6 +210,17 @@ function syncWordScale() {
   });
 }
 
+function applyLetterSlotAccessibility(span, isHidden) {
+  const ch = span.dataset.letter || '';
+  if (isHidden) {
+    span.setAttribute('aria-label', 'Reveal letter hint');
+    span.title = 'Click for a letter hint';
+  } else {
+    span.setAttribute('aria-label', `Hear letter ${ch}`);
+    span.title = `Hear "${ch}"`;
+  }
+}
+
 // --- Practice Mode (Cover & Check Active Recall) ---
 function setPracticeHidden(hidden, { speakOnReveal = false, cancelActiveSpeech = true } = {}) {
   state.practiceHidden = Boolean(hidden);
@@ -217,6 +228,7 @@ function setPracticeHidden(hidden, { speakOnReveal = false, cancelActiveSpeech =
   for (let i = 0; i < allLetterNodes.length; i++) {
     allLetterNodes[i].classList.toggle('letter-hidden', state.practiceHidden);
     allLetterNodes[i].classList.remove('letter-peeked');
+    applyLetterSlotAccessibility(allLetterNodes[i], state.practiceHidden);
   }
 
   if (revealBtn) revealBtn.hidden = !state.practiceHidden;
@@ -283,7 +295,10 @@ function onLetterTap(ch, idx) {
   if (state.practiceHidden) {
     const pair = letterNodesByIdx[idx];
     if (pair) {
-      for (let i = 0; i < pair.length; i++) pair[i].classList.add('letter-peeked');
+      for (let i = 0; i < pair.length; i++) {
+        pair[i].classList.add('letter-peeked');
+        applyLetterSlotAccessibility(pair[i], false);
+      }
     }
     const anyStillHidden = upperLetterNodes.some(
       (el) => el.classList.contains('letter-hidden') && !el.classList.contains('letter-peeked')
@@ -313,11 +328,11 @@ function createLetterLine(container, chars, rawChars, isUpperLine) {
     span.textContent = chars[i];
     if (/[A-Za-z0-9]/.test(raw)) {
       const thisIdx = charIdx++;
+      span.dataset.letter = raw.toUpperCase();
       span.className = state.practiceHidden ? 'letter-glyph letter-hidden' : 'letter-glyph';
       span.setAttribute('role', 'button');
       span.setAttribute('tabindex', '0');
-      span.setAttribute('aria-label', `Hear letter ${raw.toUpperCase()}`);
-      span.title = `Hear "${raw.toUpperCase()}"`;
+      applyLetterSlotAccessibility(span, state.practiceHidden);
       span.addEventListener('click', () => onLetterTap(raw, thisIdx));
       span.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -1038,11 +1053,13 @@ window.addEventListener('offline', updateOnlineStatus);
 darkSchemeMedia?.addEventListener?.('change', () => {
   if (state.theme === 'system') applyTheme('system');
 });
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') requestWakeLock();
-});
-window.addEventListener('focus', requestWakeLock);
-window.addEventListener('pointerdown', () => { if (!wakeLockSentinel) requestWakeLock(); }, { passive: true });
+if ('wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+  window.addEventListener('focus', requestWakeLock);
+  window.addEventListener('pointerdown', () => { if (!wakeLockSentinel) requestWakeLock(); }, { passive: true });
+}
 window.addEventListener('resize', syncWordScale);
 window.addEventListener('orientationchange', syncWordScale);
 bindPrintLifecycle(() => ({ word: state.word, iconUrl: state.iconUrl }));

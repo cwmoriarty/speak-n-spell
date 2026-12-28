@@ -57,9 +57,14 @@ const server = http.createServer((req, res) => {
           const upper = upperEl.textContent;
 
           document.getElementById("practiceToggleBtn").click();
+          const firstHidden = document.querySelector(".letter-glyph.letter-hidden");
           const hiddenCount = document.querySelectorAll(".letter-glyph.letter-hidden").length;
+          const hiddenAria = firstHidden?.getAttribute("aria-label") || "";
+          const hiddenTitle = firstHidden?.title || "";
           document.getElementById("revealBtn").click();
           const afterReveal = document.querySelectorAll(".letter-glyph.letter-hidden").length;
+          const revealedAria = firstHidden?.getAttribute("aria-label") || "";
+          const revealedTitle = firstHidden?.title || "";
           document.getElementById("listNextBtn").click();
           const nextUpper = document.getElementById("resultUpper").textContent;
 
@@ -68,7 +73,7 @@ const server = http.createServer((req, res) => {
             settingsRight: Math.round(settingsRect.right),
             repeatRight: Math.round(repeatRect.right),
             upperRight: Math.round(upperRect.right),
-            upper, split, nav, hiddenCount, afterReveal, nextUpper, errs
+            upper, split, nav, hiddenCount, hiddenAria, hiddenTitle, afterReveal, revealedAria, revealedTitle, nextUpper, errs
           };
           if (window.parent !== window) {
             window.parent.postMessage({ type: "e2e", payload }, "*");
@@ -145,7 +150,11 @@ try {
   assert.equal(desktop.split, true);
   assert.equal(desktop.nav, '1 / 2');
   assert.equal(desktop.hiddenCount, 18);
+  assert.equal(desktop.hiddenAria, 'Reveal letter hint');
+  assert.equal(desktop.hiddenTitle, 'Click for a letter hint');
   assert.equal(desktop.afterReveal, 0);
+  assert.equal(desktop.revealedAria, 'Hear letter B');
+  assert.equal(desktop.revealedTitle, 'Hear "B"');
   assert.equal(desktop.nextUpper, 'ROCKET');
 
   assert.equal(mobileSplit.upper, 'BUTTERFLY');
