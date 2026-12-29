@@ -2,6 +2,7 @@
   "name": "Speak N Spell",
   "short_name": "Speak N Spell",
   "description": "Voice-controlled spelling tutor and printable picture flashcard desk for kids.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

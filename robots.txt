@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://speak-n-spell.app/sitemap.xml

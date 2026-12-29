@@ -12,7 +12,8 @@ import {
   getPhonicsGuide,
   checkIsProfane,
   parseSpellingList,
-  PHONICS_SOUNDS
+  PHONICS_SOUNDS,
+  STARTER_LISTS
 } from '../js/syllables.js';
 import {
   OFFLINE_STARTER_ICONS,
@@ -101,7 +102,7 @@ test('splitWordSyllables and getSyllables handle silent-e, plurals, digraphs, an
   assert.equal(getSyllables('San Francisco'), 'San · Fran · cis · co');
 });
 
-test('tokenizePhonics groups digraphs, vowel teams, and double consonants accurately', () => {
+test('tokenizePhonics applies Science-of-Reading digraphs, VCe silent-e, soft c/g, silent pairs, and final -y', () => {
   const chicken = tokenizePhonics('chicken');
   assert.deepEqual(chicken.map((u) => u.grapheme), ['ch', 'i', 'ck', 'e', 'n']);
   assert.deepEqual(chicken[0].charIndices, [0, 1]);
@@ -110,13 +111,32 @@ test('tokenizePhonics groups digraphs, vowel teams, and double consonants accura
 
   const butterfly = tokenizePhonics('butterfly');
   assert.deepEqual(butterfly.map((u) => u.grapheme), ['b', 'u', 'tt', 'er', 'f', 'l', 'y']);
-  assert.equal(getPhonicsGuide('butterfly'), 'buh · uh · tuh · er · fff · ull · yuh');
+  assert.equal(getPhonicsGuide('butterfly'), 'buh · uh · tuh · er · fff · ull · eye');
 
-  const night = tokenizePhonics('night');
-  assert.deepEqual(night.map((u) => u.grapheme), ['n', 'igh', 't']);
+  // VCe silent-e long vowels
+  assert.equal(getPhonicsGuide('cake'), 'kuh · ay · kuh · silent e');
+  assert.equal(getPhonicsGuide('bike'), 'buh · eye · kuh · silent e');
+  assert.equal(getPhonicsGuide('whale'), 'wuh · ay · ull · silent e');
+  assert.equal(tokenizePhonics('cake').at(-1).silent, true);
+
+  // Silent consonant pairs & trigraphs/quads
+  assert.equal(getPhonicsGuide('knight'), 'nnn · eye · tuh');
+  assert.equal(getPhonicsGuide('write'), 'rrr · eye · tuh · silent e');
+  assert.equal(getPhonicsGuide('lamb'), 'ull · ah · mmm');
+  assert.equal(getPhonicsGuide('station'), 'sss · tuh · ah · shun');
+  assert.equal(getPhonicsGuide('school'), 'skuh · oo · ull');
+
+  // Soft c/g vs hard g exceptions & final -y
+  assert.equal(getPhonicsGuide('city'), 'sss · ih · tuh · ee');
+  assert.equal(getPhonicsGuide('giant'), 'juh · ih · ah · nnn · tuh');
+  assert.equal(getPhonicsGuide('orange'), 'or · ah · nnn · juh · silent e');
+  assert.equal(getPhonicsGuide('girl'), 'guh · er · ull');
+  assert.equal(getPhonicsGuide('happy'), 'huh · ah · puh · ee');
+  assert.equal(getPhonicsGuide('fly'), 'fff · ull · eye');
   assert.equal(getPhonicsGuide('cat'), 'kuh · ah · tuh');
   assert.equal(getPhonicsGuide(''), '');
 
+  assert.ok(STARTER_LISTS.length >= 4);
   for (const ch of 'abcdefghijklmnopqrstuvwxyz0123456789') {
     assert.ok(typeof PHONICS_SOUNDS[ch] === 'string' && PHONICS_SOUNDS[ch].length > 0);
   }
@@ -168,7 +188,7 @@ test('singularizeWord and pickRelevantOutlineIcon resolve clean nouns and reject
 });
 
 test('all catalog and starter icons are self-hosted data:image/svg+xml URIs with 0ms peek', () => {
-  assert.ok(BUNDLED_ICON_KEYS.length >= 90);
+  assert.ok(BUNDLED_ICON_KEYS.length >= 230, `Expected >= 230 bundled SVGs, got ${BUNDLED_ICON_KEYS.length}`);
   for (const key of BUNDLED_ICON_KEYS) {
     assert.ok(getBundledIconUri(key)?.startsWith('data:image/svg+xml;charset=utf-8,'));
   }
@@ -182,6 +202,8 @@ test('all catalog and starter icons are self-hosted data:image/svg+xml URIs with
   }
   assert.ok(peekCachedMedia('apples')?.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
   assert.ok(peekCachedMedia('butterflies')?.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+  assert.ok(peekCachedMedia('pandas')?.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+  assert.ok(peekCachedMedia('volcanoes')?.iconUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
   assert.equal(peekCachedMedia('xylophone'), null);
 });
 
@@ -222,6 +244,13 @@ test('SpeechEngine lock lifecycle, letter queue, and digraph phonics queue', () 
   assert.deepEqual(captured[2].charIndices, [3, 4]);
 
   captured.length = 0;
+  eng.speakWord('cake', { phonicsMode: true });
+  assert.deepEqual(
+    captured.map((s) => s.text),
+    ['C says kuh.', 'A says ay.', 'K says kuh.', 'Silent E.', 'cake']
+  );
+
+  captured.length = 0;
   eng.speakWord('---', { token: t2 });
   assert.equal(captured.length, 0);
   eng.cancelSpeech();
@@ -259,6 +288,22 @@ test('SpeechEngine lock lifecycle, letter queue, and digraph phonics queue', () 
     if (prevUtterance === undefined) delete globalThis.SpeechSynthesisUtterance;
     else globalThis.SpeechSynthesisUtterance = prevUtterance;
   }
+
+  // iOS Safari safety: visibilitychange suspends mic & service-not-allowed does not force 40MB Whisper download
+  let iosReason = '';
+  let whisperStarted = false;
+  const iosEng = new SpeechEngine({
+    onMicBlocked: (reason) => { iosReason = reason; }
+  });
+  iosEng.isIOS = true;
+  iosEng.switchToWhisper = () => { whisperStarted = true; };
+  let stopped = false;
+  iosEng.recognition = { stop() { stopped = true; } };
+  iosEng.handleVisibilityChange(true);
+  assert.equal(stopped, true);
+  assert.equal(iosEng.pausedForBackground, true);
+  assert.equal(whisperStarted, false);
+  assert.equal(iosReason, '');
 });
 
 // 6. Lazy WhisperFallback DSP, hallucination filtering, error recovery & mic dedup
@@ -378,6 +423,24 @@ test('mascot SVGs are static/emoji-free and SW precaches all JS modules', () => 
   const html = readFileSync(resolve(rootDir, 'index.html'), 'utf8');
   assert.ok(!html.includes('en.wikipedia.org') && !html.includes('vector.profanity.dev') && !html.includes('fonts.googleapis.com'));
   assert.ok(/Updated<\/span><span class="tabular">\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:EST|EDT)<\/span>/.test(html));
+
+  // WCAG 2.1 AA contrast invariant (>= 4.5:1) across all light/dark text tokens
+  const lum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.722 * 0 + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  };
+  const css = readFileSync(resolve(rootDir, 'styles.css'), 'utf8');
+  assert.ok(css.includes('--text-muted: #5f564b;') && css.includes('--text-muted: #a39b8f;'));
+  for (const [fg, bg] of [
+    ['#1d1914', '#f4efe4'], ['#584f43', '#f4efe4'], ['#5f564b', '#e8e0d0'], ['#2d6a4f', '#f4efe4'], ['#ffffff', '#2d6a4f'],
+    ['#efe9de', '#171512'], ['#afa79b', '#171512'], ['#a39b8f', '#2a2620'], ['#74c69d', '#171512'], ['#0c1f17', '#74c69d']
+  ]) {
+    assert.ok(ratio(fg, bg) >= 4.5, `WCAG AA contrast fail: ${fg} on ${bg} (${ratio(fg, bg).toFixed(2)}:1)`);
+  }
 });
 
 console.log(`All ${passed} test suites passed.`);

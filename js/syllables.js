@@ -421,17 +421,44 @@ export function parseSpellingList(raw, maxItems = 30) {
   return list;
 }
 
-const PHONICS_GRAPHEMES = Object.freeze({
+// Science-of-Reading grade-aligned starter spelling lists
+export const STARTER_LISTS = Object.freeze([
+  { id: 'k', label: 'K', words: ['cat', 'dog', 'sun', 'pig', 'bug', 'hat', 'cup', 'bed'] },
+  { id: '1st', label: '1st', words: ['cake', 'bike', 'ship', 'fish', 'whale', 'duck', 'clock', 'shell'] },
+  { id: '2nd', label: '2nd', words: ['train', 'cloud', 'turtle', 'flower', 'rainbow', 'butter', 'purple', 'pencil'] },
+  { id: 'animals', label: 'Animals', words: ['butterfly', 'panda', 'rabbit', 'dragon', 'squirrel', 'spider', 'horse', 'snail'] }
+]);
+
+const LONG_VOWEL_SOUNDS = Object.freeze({ a: 'ay', e: 'ee', i: 'eye', o: 'oh', u: 'yoo' });
+const HARD_G_WORDS = new Set(['get', 'gets', 'getting', 'give', 'gives', 'given', 'girl', 'girls', 'gift', 'gifts', 'tiger', 'tigers', 'begin', 'finger', 'fingers', 'bigger', 'giggle', 'gear', 'geese']);
+const SILENT_E_NON_VCE = new Set(['have', 'give', 'live', 'love', 'come', 'some', 'done', 'none', 'gone', 'one']);
+
+const PHONICS_QUAD = Object.freeze({
+  tion: 'shun',
+  sion: 'shun',
+  cian: 'shun',
+  eigh: 'ay',
+  ough: 'oh'
+});
+
+const PHONICS_TRI = Object.freeze({
   tch: 'chuh',
+  dge: 'juh',
   igh: 'eye',
+  sch: 'skuh'
+});
+
+const PHONICS_DI = Object.freeze({
   ch: 'chuh',
   sh: 'shhh',
   th: 'thhh',
   ph: 'fff',
   wh: 'wuh',
   ck: 'kuh',
-  ng: 'ng',
   qu: 'kwuh',
+  kn: 'nnn',
+  wr: 'rrr',
+  gn: 'nnn',
   ee: 'ee',
   oo: 'oo',
   ai: 'ay',
@@ -442,6 +469,10 @@ const PHONICS_GRAPHEMES = Object.freeze({
   ow: 'ow',
   oi: 'oy',
   oy: 'oy',
+  au: 'aw',
+  aw: 'aw',
+  ew: 'oo',
+  ue: 'oo',
   ar: 'ar',
   er: 'er',
   ir: 'er',
@@ -451,63 +482,210 @@ const PHONICS_GRAPHEMES = Object.freeze({
 
 const DOUBLE_CONSONANTS = new Set(['b', 'd', 'f', 'g', 'l', 'm', 'n', 'p', 'r', 's', 't', 'z']);
 
-/**
- * Splits a word or phrase into grapheme-level phonics units (digraphs, vowel teams,
- * r-controlled vowels, double consonants, and single letters) with exact alphanumeric char indices.
- */
-export function tokenizePhonics(phrase) {
-  if (!phrase) return [];
-  const trimmed = String(phrase).trim();
-  const chars = [];
-  let charIdx = 0;
-  for (let i = 0; i < trimmed.length; i++) {
-    const ch = trimmed[i];
-    if (/[A-Za-z0-9]/.test(ch)) {
-      const next = trimmed[i + 1] || '';
-      chars.push({ ch, lower: ch.toLowerCase(), idx: charIdx++, endWord: next === ' ' || next === '-' });
-    }
+function tokenizeSingleWordPhonics(wordChars) {
+  const n = wordChars.length;
+  const wordStr = wordChars.map((c) => c.lower).join('');
+  const syllableCount = splitWordSyllables(wordStr).length;
+
+  // Detect final silent-e & VCe vowel index (e.g., cake, bike, smile, whale, page, ice)
+  const hasFinalSilentE =
+    n >= 3 &&
+    wordStr.endsWith('e') &&
+    !wordStr.endsWith('ee') &&
+    !wordStr.endsWith('ue') &&
+    !wordStr.endsWith('oe') &&
+    !wordStr.endsWith('ye') &&
+    !['the', 'she', 'he', 'me', 'we', 'be'].includes(wordStr);
+
+  // VCe vowel sits 2 letters before silent-e: single consonant between vowel and final 'e'
+  let vceVowelPos = -1;
+  if (
+    hasFinalSilentE &&
+    !SILENT_E_NON_VCE.has(wordStr) &&
+    n >= 3 &&
+    /[aeiou]/.test(wordStr[n - 3]) &&
+    /[^aeiouy]/.test(wordStr[n - 2]) &&
+    !(n >= 4 && /[aeiou]/.test(wordStr[n - 4])) && // avoid vowel team + C + e (e.g., house, mouse)
+    !(n >= 4 && /[^aeiouy]le$/.test(wordStr)) // avoid consonant+le (e.g., table, turtle), keep VCe (whale, smile)
+  ) {
+    vceVowelPos = n - 3;
   }
 
   const units = [];
   let i = 0;
-  while (i < chars.length) {
-    const c0 = chars[i];
-    const c1 = !c0.endWord ? chars[i + 1] : null;
-    const c2 = c1 && !c1.endWord ? chars[i + 2] : null;
 
-    if (c1 && c2) {
-      const tri = c0.lower + c1.lower + c2.lower;
-      if (PHONICS_GRAPHEMES[tri]) {
-        units.push({ grapheme: tri, sound: PHONICS_GRAPHEMES[tri], charIndices: [c0.idx, c1.idx, c2.idx], isEndOfSubword: c2.endWord });
-        i += 3;
+  while (i < n) {
+    const rem = n - i;
+    const slice4 = rem >= 4 ? wordStr.slice(i, i + 4) : '';
+    const slice3 = rem >= 3 ? wordStr.slice(i, i + 3) : '';
+    const slice2 = rem >= 2 ? wordStr.slice(i, i + 2) : '';
+    const ch = wordStr[i];
+    const next = i + 1 < n ? wordStr[i + 1] : '';
+
+    // 1. Quad graphemes (-tion, -sion, -cian, eigh)
+    if (slice4 && PHONICS_QUAD[slice4]) {
+      units.push({
+        grapheme: slice4,
+        sound: PHONICS_QUAD[slice4],
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx, wordChars[i + 2].idx, wordChars[i + 3].idx],
+        isEndOfSubword: i + 4 === n && wordChars[n - 1].endWord
+      });
+      i += 4;
+      continue;
+    }
+
+    // 2. Trigraphs (tch, dge, igh, sch)
+    if (slice3 && PHONICS_TRI[slice3]) {
+      units.push({
+        grapheme: slice3,
+        sound: PHONICS_TRI[slice3],
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx, wordChars[i + 2].idx],
+        isEndOfSubword: i + 3 === n && wordChars[n - 1].endWord
+      });
+      i += 3;
+      continue;
+    }
+
+    // 3. Final silent-e
+    if (hasFinalSilentE && i === n - 1) {
+      units.push({
+        grapheme: 'e',
+        sound: 'silent e',
+        silent: true,
+        charIndices: [wordChars[i].idx],
+        isEndOfSubword: wordChars[i].endWord
+      });
+      i += 1;
+      continue;
+    }
+
+    // 4. VCe long vowel (a in cake, i in bike, o in home, u in cute)
+    if (i === vceVowelPos && LONG_VOWEL_SOUNDS[ch]) {
+      units.push({
+        grapheme: ch,
+        sound: LONG_VOWEL_SOUNDS[ch],
+        charIndices: [wordChars[i].idx],
+        isEndOfSubword: false
+      });
+      i += 1;
+      continue;
+    }
+
+    // 5. Final -mb silent b (lamb, thumb, climb, comb)
+    if (slice2 === 'mb' && i + 2 === n) {
+      units.push({
+        grapheme: 'mb',
+        sound: 'mmm',
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx],
+        isEndOfSubword: wordChars[n - 1].endWord
+      });
+      i += 2;
+      continue;
+    }
+
+    // 6. Initial sc before e/i (science, scene) -> sss
+    if (slice2 === 'sc' && i === 0 && /[ei]/.test(wordStr[i + 2] || '')) {
+      units.push({
+        grapheme: 'sc',
+        sound: 'sss',
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx],
+        isEndOfSubword: false
+      });
+      i += 2;
+      continue;
+    }
+
+    // 7. True coda -ng (sing, king, jumping — NOT orange, penguin, kangaroo)
+    if (slice2 === 'ng' && (i + 2 === n || /[^aeiouy]/.test(wordStr[i + 2] || ''))) {
+      units.push({
+        grapheme: 'ng',
+        sound: 'ng',
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx],
+        isEndOfSubword: i + 2 === n && wordChars[n - 1].endWord
+      });
+      i += 2;
+      continue;
+    }
+
+    // 8. Standard digraphs & vowel teams (only kn/wr/gn at word start)
+    if (slice2 && PHONICS_DI[slice2]) {
+      const startOnly = slice2 === 'kn' || slice2 === 'wr' || slice2 === 'gn';
+      if (!startOnly || i === 0) {
+        units.push({
+          grapheme: slice2,
+          sound: PHONICS_DI[slice2],
+          charIndices: [wordChars[i].idx, wordChars[i + 1].idx],
+          isEndOfSubword: i + 2 === n && wordChars[n - 1].endWord
+        });
+        i += 2;
         continue;
       }
     }
 
-    if (c1) {
-      const di = c0.lower + c1.lower;
-      if (PHONICS_GRAPHEMES[di]) {
-        units.push({ grapheme: di, sound: PHONICS_GRAPHEMES[di], charIndices: [c0.idx, c1.idx], isEndOfSubword: c1.endWord });
-        i += 2;
-        continue;
-      }
-      if (c0.lower === c1.lower && DOUBLE_CONSONANTS.has(c0.lower)) {
-        units.push({ grapheme: di, sound: PHONICS_SOUNDS[c0.lower] || c0.lower, charIndices: [c0.idx, c1.idx], isEndOfSubword: c1.endWord });
-        i += 2;
-        continue;
-      }
+    // 9. Double consonant (tt in butterfly, pp in happy, ll in shell)
+    if (next && ch === next && DOUBLE_CONSONANTS.has(ch)) {
+      units.push({
+        grapheme: slice2,
+        sound: PHONICS_SOUNDS[ch] || ch,
+        charIndices: [wordChars[i].idx, wordChars[i + 1].idx],
+        isEndOfSubword: i + 2 === n && wordChars[n - 1].endWord
+      });
+      i += 2;
+      continue;
+    }
+
+    // 10. Context-sensitive single letters: soft c, soft g, final -y
+    let sound = PHONICS_SOUNDS[ch] || ch;
+    if (ch === 'c' && /[eiy]/.test(next)) {
+      sound = 'sss';
+    } else if (ch === 'g' && /[eiy]/.test(next) && !HARD_G_WORDS.has(wordStr)) {
+      sound = 'juh';
+    } else if (ch === 'y' && i === n - 1 && n >= 2) {
+      sound = syllableCount <= 1 || wordStr.endsWith('fly') ? 'eye' : 'ee';
     }
 
     units.push({
-      grapheme: c0.lower,
-      sound: PHONICS_SOUNDS[c0.lower] || c0.lower,
-      charIndices: [c0.idx],
-      isEndOfSubword: c0.endWord
+      grapheme: ch,
+      sound,
+      charIndices: [wordChars[i].idx],
+      isEndOfSubword: wordChars[i].endWord
     });
     i += 1;
   }
 
   return units;
+}
+
+/**
+ * Splits a word or phrase into Science-of-Reading phonics units (digraphs, vowel teams,
+ * VCe silent-e, soft c/g, final -y, silent pairs, double consonants) with exact char indices.
+ */
+export function tokenizePhonics(phrase) {
+  if (!phrase) return [];
+  const trimmed = String(phrase).trim();
+  const subwords = [];
+  let current = [];
+  let charIdx = 0;
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (/[A-Za-z0-9]/.test(ch)) {
+      const next = trimmed[i + 1] || '';
+      const endWord = next === ' ' || next === '-';
+      current.push({ ch, lower: ch.toLowerCase(), idx: charIdx++, endWord });
+      if (endWord) {
+        subwords.push(current);
+        current = [];
+      }
+    }
+  }
+  if (current.length) subwords.push(current);
+
+  const allUnits = [];
+  for (const sw of subwords) {
+    allUnits.push(...tokenizeSingleWordPhonics(sw));
+  }
+  return allUnits;
 }
 
 export function getPhonicsGuide(word) {

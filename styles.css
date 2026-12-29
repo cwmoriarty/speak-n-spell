@@ -11,7 +11,7 @@
   --rule-mid: rgba(36, 30, 22, 0.09);
   --text-primary: #1d1914;
   --text-secondary: #584f43;
-  --text-muted: #72685b;
+  --text-muted: #5f564b;
   --text-lowercase: #1d3e78;
   /* milkweed.app accent (light) */
   --accent: #2d6a4f;
@@ -46,7 +46,7 @@
   --rule-mid: rgba(239, 233, 222, 0.08);
   --text-primary: #efe9de;
   --text-secondary: #afa79b;
-  --text-muted: #8c857a;
+  --text-muted: #a39b8f;
   --text-lowercase: #93b4ec;
   /* milkweed.app accent (dark) */
   --accent: #74c69d;
@@ -291,20 +291,21 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, textarea:focus-
 }
 
 #resultUpper {
-  font-size: clamp(24px, calc(96cqi / max(var(--chars, 9), 3.5) * 1.48), 21vh);
+  font-size: clamp(24px, calc(94cqi / max(var(--chars, 9), 3.5) * 1.34), 21vh);
   font-weight: 600;
   line-height: 1.04;
   color: var(--text-primary);
   letter-spacing: -0.02em;
+  padding-bottom: 7px;
 }
 
 #resultLower {
-  font-size: clamp(24px, calc(96cqi / max(var(--chars, 9), 3.5) * 1.62), 21vh);
+  font-size: clamp(24px, calc(94cqi / max(var(--chars, 9), 3.5) * 1.48), 21vh);
   font-weight: 400;
   line-height: 1.08;
   color: var(--text-lowercase);
   letter-spacing: -0.015em;
-  padding-bottom: 10px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--rule-faint);
   background-image: linear-gradient(to right, var(--rule-mid) 50%, transparent 50%);
   background-size: 12px 1px;
@@ -314,6 +315,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, textarea:focus-
 
 .letter-glyph {
   display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  margin-bottom: -7px;
   padding-bottom: 4px;
   border-bottom: 3px solid transparent;
   cursor: pointer;
@@ -455,6 +459,7 @@ body.practice-hidden .recent-chip.active {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  min-height: 96px;
   padding-bottom: 58px;
 }
 
@@ -505,7 +510,7 @@ body.has-spelled #promptText { font-size: 13px; line-height: 20px; }
   display: inline-flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 2px;
   padding: 2px 4px;
   line-height: 1.2;
   color: var(--text-primary);
@@ -516,6 +521,7 @@ body.has-spelled #promptText { font-size: 13px; line-height: 20px; }
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-height: 24px;
   gap: 5px;
   text-shadow: 0 0 2px var(--libleft-fade-solid), 0 0 5px var(--libleft-fade-solid), 0 0 8px var(--libleft-fade-mid);
 }
@@ -523,7 +529,7 @@ body.has-spelled #promptText { font-size: 13px; line-height: 20px; }
 .libleft-brand::before, .libleft-updated::before {
   content: "";
   position: absolute;
-  inset: -2px -5px;
+  inset: -1px -5px;
   z-index: -1;
   pointer-events: none;
   border-radius: 6px;
@@ -531,7 +537,7 @@ body.has-spelled #promptText { font-size: 13px; line-height: 20px; }
 }
 
 .libleft-brand { font-size: large; }
-.libleft-brand a { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
+.libleft-brand a { display: inline-flex; align-items: center; min-height: 24px; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
 .libleft-brand a:hover { color: var(--accent); text-decoration-color: var(--accent); }
 
 .libleft-updated {
@@ -731,6 +737,22 @@ dialog::backdrop {
 .seg-btn[aria-checked="true"] { background: var(--surface); border-color: var(--border); color: var(--accent); box-shadow: var(--shadow-sm); }
 
 .settings-list-section { display: flex; flex-direction: column; gap: 8px; }
+.settings-list-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pack-row { display: inline-flex; align-items: center; gap: 4px; }
+.pack-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+.pack-chip:hover { background: var(--surface-raised); border-color: var(--border-strong); color: var(--text-primary); }
 .settings-textarea {
   width: 100%;
   padding: 8px 12px;
@@ -891,6 +913,18 @@ dialog::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+}
+
+@media (prefers-contrast: more) {
+  :root { --border: rgba(36, 30, 22, 0.35); --border-strong: rgba(36, 30, 22, 0.65); --text-muted: #3d362d; }
+  :root[data-theme="dark"] { --border: rgba(239, 233, 222, 0.35); --border-strong: rgba(239, 233, 222, 0.65); --text-muted: #d4cdc2; }
+}
+
+@media (forced-colors: active) {
+  .control-btn, .list-nav, .recent-chip, .seg-btn[aria-checked="true"], .dialog-panel, #pictureContainer {
+    border: 1px solid CanvasText;
+  }
+  .letter-glyph.highlighted-letter { color: Highlight !important; border-bottom-color: Highlight; }
 }
 
 /* Studio-Grade Printable Worksheets */

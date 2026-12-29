@@ -13,6 +13,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: https://api.iconify.design; connect-src 'self' https://api.iconify.design https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Speak N Spell</title>
+  <link rel="canonical" href="https://speak-n-spell.app/">
   <meta name="description" content="Voice-controlled spelling desk and printable coloring cards for kids.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Speak N Spell">
@@ -89,7 +90,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
     <main class="main-stage">
       <section id="displayArea" class="no-split">
-        <div id="wordContainer" style="--chars: 9;">
+        <div id="wordContainer">
           <div id="resultUpper" class="word-line">WONDERFUL</div>
           <div id="resultLower" class="word-line">wonderful</div>
           <div class="word-meta">
@@ -130,7 +131,7 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
 
   <div class="libleft">
     <div class="libleft-brand">👨‍💻 <a href="https://cwmoriarty.com">cwmoriarty.com</a></div>
-    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commits/main" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-27 19:45 EST</span></a>
+    <a class="libleft-updated" href="https://github.com/cwmoriarty/speak-n-spell/commit/df26c25a277394c0056c2fb7f3c8617a3bc6e636" target="_blank" rel="noopener noreferrer"><span>Updated</span><span class="tabular">2026-12-28 23:18 EST</span></a>
   </div>
 
   <!-- Picture & Coloring Page Picker Dialog (Aoife's Coloring Shelf) -->
@@ -197,7 +198,10 @@ Aoife FR: button you press and there's different pictures of fruit. you press on
         <div class="settings-divider" role="separator"></div>
 
         <div class="settings-list-section">
-          <label class="settings-label" for="spellingListInput">Spelling list</label>
+          <div class="settings-list-header">
+            <label class="settings-label" for="spellingListInput">Spelling list</label>
+            <div id="starterPackRow" class="pack-row" aria-label="Starter lists"></div>
+          </div>
           <textarea id="spellingListInput" class="settings-textarea" rows="3" placeholder="apple, banana, turtle"></textarea>
           <div class="settings-list-actions">
             <button id="startListBtn" type="button" class="settings-primary-btn">Start list</button>

@@ -1,6 +1,6 @@
 // Speak N Spell — Main Application Controller
 
-import { getSyllables, checkIsProfane, parseSpellingList } from './syllables.js';
+import { getSyllables, tokenizePhonics, checkIsProfane, parseSpellingList, STARTER_LISTS } from './syllables.js';
 import { PICTURE_CATALOG, peekCachedMedia, resolveWordMedia } from './media.js';
 import { SpeechEngine, SPEEDS } from './speech-engine.js';
 import { renderMascotSvg } from './mascot.js';
@@ -53,6 +53,7 @@ const practiceToggleBtn = $('practiceToggleBtn');
 const practiceStateBadge = $('practiceStateBadge');
 const printSheetBtn = $('printSheetBtn');
 const spellingListInput = $('spellingListInput');
+const starterPackRow = $('starterPackRow');
 const startListBtn = $('startListBtn');
 const clearListBtn = $('clearListBtn');
 const copyListLinkBtn = $('copyListLinkBtn');
@@ -291,6 +292,7 @@ function flashAllLetters(token) {
 
 function onLetterTap(ch, idx) {
   if (window.getSelection?.().toString().length > 0) return;
+  speechEngine.primeAudio();
 
   if (state.practiceHidden) {
     const pair = letterNodesByIdx[idx];
@@ -304,6 +306,15 @@ function onLetterTap(ch, idx) {
       (el) => el.classList.contains('letter-hidden') && !el.classList.contains('letter-peeked')
     );
     if (!anyStillHidden) setPracticeHidden(false, { speakOnReveal: false });
+  }
+
+  if (state.phonics && state.word) {
+    const units = tokenizePhonics(state.word);
+    const match = units.find((u) => u.charIndices.includes(idx));
+    if (match) {
+      speechEngine.speakPhonicsUnit(match, { rate: getSpeechRate() });
+      return;
+    }
   }
 
   speechEngine.speakSingleLetter(ch, idx, { rate: getSpeechRate(), phonicsMode: state.phonics });
@@ -662,6 +673,25 @@ function updateListNavUI() {
   syncListButtons();
 }
 
+function renderStarterPacks() {
+  if (!starterPackRow) return;
+  starterPackRow.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const pack of STARTER_LISTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pack-chip';
+    btn.textContent = pack.label;
+    btn.title = `Load ${pack.label} spelling list`;
+    btn.addEventListener('click', () => {
+      if (spellingListInput) spellingListInput.value = pack.words.join(', ');
+      syncListButtons();
+    });
+    frag.appendChild(btn);
+  }
+  starterPackRow.appendChild(frag);
+}
+
 function loadSavedSpellingList() {
   try {
     const parsed = JSON.parse(localStorage.getItem('speak_word_list') || '[]');
@@ -854,7 +884,13 @@ async function requestWakeLock() {
 const speechEngine = new SpeechEngine({
   onListeningState: (s) => {
     infoEl.textContent = '';
-    setMascotState('listening', s === 'waiting-gesture' ? 'Tap anywhere to start microphone' : '');
+    if (s === 'waiting-gesture') {
+      setMascotState('listening', 'Tap anywhere to start microphone');
+    } else if (s === 'tap-to-start') {
+      setMascotState('muted', 'Tap the monkey to listen');
+    } else {
+      setMascotState('listening');
+    }
   },
   onAudioLevel: updateVoiceMeter,
   onHighlightLetters: highlightLetters,
@@ -866,9 +902,12 @@ const speechEngine = new SpeechEngine({
     handleWordSelected(word);
   },
   onUnmatchedSpeech: (transcript) => setMascotState('retry', '', { heard: transcript }),
-  onMicBlocked: () => {
+  onMicBlocked: (reason) => {
     setMascotState('muted');
-    infoEl.textContent = 'Microphone access blocked — allow access in browser settings and click the monkey';
+    infoEl.textContent =
+      reason === 'ios-dictation'
+        ? 'Turn on Dictation in iOS Settings → Keyboard, or use Pictures'
+        : 'Microphone access blocked — allow access in browser settings and click the monkey';
   },
   onWhisperProgress: (pct, text) => {
     openModal(loadingOverlay);
@@ -1053,13 +1092,17 @@ window.addEventListener('offline', updateOnlineStatus);
 darkSchemeMedia?.addEventListener?.('change', () => {
   if (state.theme === 'system') applyTheme('system');
 });
-if ('wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') requestWakeLock();
-  });
-  window.addEventListener('focus', requestWakeLock);
-  window.addEventListener('pointerdown', () => { if (!wakeLockSentinel) requestWakeLock(); }, { passive: true });
-}
+const hasWakeLock = 'wakeLock' in navigator && typeof navigator.wakeLock?.request === 'function';
+document.addEventListener('visibilitychange', () => {
+  const hidden = document.visibilityState !== 'visible';
+  speechEngine.handleVisibilityChange(hidden);
+  if (!hidden && hasWakeLock) requestWakeLock();
+});
+if (hasWakeLock) window.addEventListener('focus', requestWakeLock);
+window.addEventListener('pointerdown', () => {
+  speechEngine.primeAudio();
+  if (hasWakeLock && !wakeLockSentinel) requestWakeLock();
+}, { passive: true });
 window.addEventListener('resize', syncWordScale);
 window.addEventListener('orientationchange', syncWordScale);
 bindPrintLifecycle(() => ({ word: state.word, iconUrl: state.iconUrl }));
@@ -1069,6 +1112,7 @@ attachLightDismissFallback();
 if (loadingMascot) loadingMascot.innerHTML = renderMascotSvg('listening');
 setMascotState('listening');
 initPreferences();
+renderStarterPacks();
 updateOnlineStatus();
 loadRecentWords();
 loadSavedSpellingList();

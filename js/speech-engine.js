@@ -23,6 +23,12 @@ export class SpeechEngine {
     this.speechDetected = false;
     this.recognition = null;
     this.voices = [];
+    this.audioPrimed = false;
+    this.pausedForBackground = false;
+    this.isIOS =
+      typeof navigator !== 'undefined' &&
+      (/iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
     this.activeUtterance = null;
     this.playbackToken = 0;
@@ -47,6 +53,47 @@ export class SpeechEngine {
 
   get whisperReady() {
     return Boolean(this.whisper?.ready);
+  }
+
+  primeAudio() {
+    if (this.audioPrimed || typeof window === 'undefined') return;
+    this.audioPrimed = true;
+    try {
+      if (!this.earconCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.earconCtx = new AC();
+      }
+      if (this.earconCtx?.state === 'suspended') {
+        this.earconCtx.resume().catch(() => {});
+      }
+      if ('speechSynthesis' in window && !window.speechSynthesis.speaking) {
+        const silent = new SpeechSynthesisUtterance('');
+        silent.volume = 0;
+        window.speechSynthesis.speak(silent);
+      }
+    } catch {}
+  }
+
+  handleVisibilityChange(hidden) {
+    if (hidden) {
+      if (this.isEnabled) {
+        this.pausedForBackground = true;
+        this.cancelSpeech();
+        if (this.recognition) this.stopRecognition();
+        this.whisper?.suspendMic();
+      }
+      return;
+    }
+    if (this.pausedForBackground && this.isEnabled) {
+      this.pausedForBackground = false;
+      if (this.useWhisper) {
+        this.whisper?.resumeMicIfReady();
+      } else if (this.isIOS) {
+        this.cb.onListeningState?.('tap-to-start');
+      } else if (this.recognition && !this.isRecognizing && !this.isSpeaking) {
+        this.startRecognition();
+      }
+    }
   }
 
   loadVoices() {
@@ -328,8 +375,9 @@ export class SpeechEngine {
       }
       for (const u of units) {
         const letters = u.grapheme.toUpperCase().split('').join(' ');
+        const text = u.silent ? `Silent ${letters}.` : `${letters} says ${u.sound}.`;
         steps.push({
-          text: `${letters} says ${u.sound}.`,
+          text,
           charIndices: u.charIndices,
           pauseAfterMs: u.isEndOfSubword ? 240 : 80
         });
@@ -338,6 +386,13 @@ export class SpeechEngine {
     }
 
     return this.runUtteranceQueue(steps, rate, token);
+  }
+
+  speakPhonicsUnit(unit, { rate = 0.92 } = {}) {
+    if (!unit) return;
+    const letters = unit.grapheme.toUpperCase().split('').join(' ');
+    const text = unit.silent ? `Silent ${letters}.` : `${letters} says ${unit.sound}.`;
+    return this.runUtteranceQueue([{ text, charIndices: unit.charIndices, pauseAfterMs: 100 }], rate);
   }
 
   speakSingleLetter(ch, charIdx, { rate = 0.92, phonicsMode = false } = {}) {
@@ -377,19 +432,31 @@ export class SpeechEngine {
   }
 
   init() {
-    const isFirefox = /firefox|fxios/i.test(navigator.userAgent);
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isFirefox = /firefox|fxios/i.test(ua);
     const hasNative = !isFirefox && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
     if (!hasNative) {
-      this.switchToWhisper();
+      if (this.isIOS) {
+        this.isEnabled = false;
+        this.cb.onListeningState?.('tap-to-start');
+      } else {
+        this.switchToWhisper();
+      }
+    } else if (this.isIOS) {
+      // iOS Safari requires a direct user tap before starting webkitSpeechRecognition
+      this.isEnabled = false;
+      this.initNativeRecognition({ autoStart: false });
+      this.cb.onListeningState?.('tap-to-start');
     } else {
-      this.initNativeRecognition();
+      this.initNativeRecognition({ autoStart: true });
     }
   }
 
-  initNativeRecognition() {
+  initNativeRecognition({ autoStart = true } = {}) {
     const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognitionAPI) return;
     const rec = new SpeechRecognitionAPI();
-    rec.continuous = true;
+    rec.continuous = !this.isIOS;
     rec.interimResults = false;
     rec.lang = 'en-US';
     this.recognition = rec;
@@ -448,13 +515,19 @@ export class SpeechEngine {
     rec.onerror = (event) => {
       this.cb.onAudioLevel?.(0);
       if (event.error === 'aborted' || event.error === 'no-speech') return;
+      if (event.error === 'service-not-allowed' && this.isIOS) {
+        this.isEnabled = false;
+        this.isRecognizing = false;
+        this.cb.onMicBlocked?.('ios-dictation');
+        return;
+      }
       if (event.error === 'network' || event.error === 'service-not-allowed') {
         this.recognition = null;
         this.switchToWhisper();
       } else if (event.error === 'not-allowed') {
         this.isEnabled = false;
         this.isRecognizing = false;
-        this.cb.onMicBlocked?.();
+        this.cb.onMicBlocked?.('denied');
       }
     };
 
@@ -468,6 +541,12 @@ export class SpeechEngine {
       }
 
       if (this.isEnabled && !this.isSpeaking && this.recognition) {
+        if (this.isIOS) {
+          // iOS Safari drops continuous listening after one utterance; prompt clean tap instead of hanging
+          this.isEnabled = false;
+          this.cb.onListeningState?.('tap-to-start');
+          return;
+        }
         clearTimeout(this.recognitionRestartTimer);
         const delay = this.restartBackoffMs;
         this.recognitionRestartTimer = setTimeout(() => {
@@ -478,11 +557,16 @@ export class SpeechEngine {
       }
     };
 
-    this.startRecognition();
+    if (autoStart) this.startRecognition();
   }
 
   startRecognition() {
-    if (!this.recognition || !this.isEnabled || this.isRecognizing || this.isSpeaking) return;
+    if (!this.isEnabled || this.isRecognizing || this.isSpeaking) return;
+    if (this.isIOS) {
+      // Fresh instance on iOS avoids WebKit's one-shot recognition hang bug
+      this.initNativeRecognition({ autoStart: false });
+    }
+    if (!this.recognition) return;
     try {
       this.recognition.start();
     } catch {
@@ -571,6 +655,12 @@ export class SpeechEngine {
     }
 
     this.isEnabled = true;
+    this.primeAudio();
+    if (this.isIOS && !this.useWhisper) {
+      // Must invoke recognition.start() synchronously inside click/tap handler on iOS Safari
+      this.startRecognition();
+      return true;
+    }
     this.toggleResumeTimer = setTimeout(() => {
       if (!this.isEnabled || this.isSpeaking) return;
       if (this.useWhisper) {
